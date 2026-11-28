@@ -1,3 +1,10 @@
+# [0.15.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.14.0...v0.15.0) (2026-11-28)
+
+
+### Features
+
+* adopt hand-written XRs (POST /api/v1/adopt, spec.adoptExclude) ([#43](https://github.com/stuttgart-things/machinery-order-service/issues/43)) ([bda5e33](https://github.com/stuttgart-things/machinery-order-service/commit/bda5e33789ab3da0cc6ee0015bf917f3090764fc))
+
 # [0.14.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.13.0...v0.14.0) (2026-11-28)
 
 
