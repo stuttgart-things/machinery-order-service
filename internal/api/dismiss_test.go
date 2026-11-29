@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/api"
@@ -450,5 +451,78 @@ func TestListHidesDismissed(t *testing.T) {
 	d := &v1alpha1.Order{Status: v1alpha1.OrderStatus{Phase: v1alpha1.PhaseDismissed}}
 	if f.Listed(d) || !f.Match(d) {
 		t.Error("a watch must still see an order turning Dismissed, a list must not")
+	}
+}
+
+func TestDismissConventionalBranch(t *testing.T) {
+	e := newDismissEnv(t)
+	alice := e.token(t, "alice")
+	content := "kind: NativeVsphereVM\n"
+	// The commit went in, the pull request could not be opened, then the
+	// order was cancelled: nothing is recorded, but the branch is its own.
+	e.put(t, "ord-unrec", v1alpha1.PhaseCancelled, nil)
+	e.git.Commit("vm-ord-unrec", "feat: VM\n\nOrder-Id: ord-unrec\n", map[string]*string{ordersDir + "ord-unrec.yaml": &content})
+	if code, out := e.dismiss(t, "ord-unrec", alice, nil); code != 409 || fieldsOf(out)["branch:vm-ord-unrec"] == nil {
+		t.Fatalf("unrecorded own branch: %d %v", code, out)
+	}
+	n := e.git.OpenPR("vm-ord-unrec", "main", "feat: VM")
+	if code, out := e.dismiss(t, "ord-unrec", alice, nil); code != 409 || fieldsOf(out)["pullRequest:"+strconv.Itoa(n)] == nil {
+		t.Fatalf("its pull request: %d %v", code, out)
+	}
+	e.git.ClosePR(n)
+	e.git.DeleteBranch("vm-ord-unrec")
+	if code, out := e.dismiss(t, "ord-unrec", alice, nil); code != 200 {
+		t.Errorf("gone: %d %v", code, out)
+	}
+
+	// The teardown's delete-claim branch, derived from the XR.
+	e.put(t, "ord-unrec-td", v1alpha1.PhaseFailed, func(o *v1alpha1.Order) {
+		o.Status.XRRef = &v1alpha1.ObjectRef{Kind: "NativeVsphereVM", Name: "vm-td", Namespace: "default"}
+	})
+	o := e.order(t, "ord-unrec-td")
+	o.Spec.Teardown = &v1alpha1.TeardownRequest{Attempt: 1}
+	if err := e.c.Update(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	e.git.Commit("delete-claim/vm-td", "delete\n\nOrder-Id: ord-unrec-td\n", map[string]*string{"README.md": nil})
+	if code, out := e.dismiss(t, "ord-unrec-td", alice, nil); code != 409 || fieldsOf(out)["branch:delete-claim/vm-td"] == nil {
+		t.Errorf("unrecorded teardown branch: %d %v", code, out)
+	}
+}
+
+func TestDismissConflictOnUpdate(t *testing.T) {
+	e := newDismissEnv(t)
+	alice := e.token(t, "alice")
+	e.put(t, "ord-race", v1alpha1.PhaseFailed, nil)
+	// The order changes between the checks and the status update.
+	base := e.c.(client.WithWatch)
+	e.srv.Client = interceptor.NewClient(base, interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			fresh := &v1alpha1.Order{}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(obj), fresh); err != nil {
+				return err
+			}
+			fresh.Status.Message = "moved meanwhile"
+			if err := c.Status().Update(ctx, fresh); err != nil {
+				return err
+			}
+			return c.SubResource(sub).Update(ctx, obj, opts...)
+		},
+	})
+	if code, out := e.dismiss(t, "ord-race", alice, nil); code != 409 || out["error"] != api.ErrChanged {
+		t.Fatalf("%d %v", code, out)
+	}
+	if o := e.order(t, "ord-race"); o.Status.Phase != v1alpha1.PhaseFailed {
+		t.Errorf("phase %s", o.Status.Phase)
+	}
+
+	// Once Dismissed, a second click with the old resourceVersion is fine.
+	e.srv.Client = base
+	old := e.order(t, "ord-race").ResourceVersion
+	if code, out := e.dismiss(t, "ord-race", alice, map[string]any{"resourceVersion": old}); code != 200 {
+		t.Fatalf("dismiss: %d %v", code, out)
+	}
+	if code, out := e.dismiss(t, "ord-race", alice, map[string]any{"resourceVersion": old}); code != 200 {
+		t.Errorf("second click with the old resourceVersion: %d %v", code, out)
 	}
 }

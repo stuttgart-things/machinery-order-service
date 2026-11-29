@@ -21,6 +21,8 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/api"
 	"github.com/stuttgart-things/machinery-order-service/internal/auth"
 	"github.com/stuttgart-things/machinery-order-service/internal/auth/authtest"
+	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
+	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
 	"github.com/stuttgart-things/machinery-order-service/internal/web"
 )
 
@@ -43,11 +45,20 @@ func order(name, user string, phase v1alpha1.Phase) *v1alpha1.Order {
 
 func handler(t *testing.T, a *auth.Authenticator, objs ...client.Object) (http.Handler, client.Client) {
 	t.Helper()
+	return handlerWithGit(t, a, nil, objs...)
+}
+
+// handlerWithGit is handler with repository access (dismiss).
+func handlerWithGit(t *testing.T, a *auth.Authenticator, git api.Git, objs ...client.Object) (http.Handler, client.Client) {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.Order{}).WithObjects(objs...).Build()
 	srv := &api.Server{Client: c, Namespace: "orders", Hub: api.NewHub(), BasePath: "/orders", Auth: a}
+	if git != nil {
+		srv.Git = git
+	}
 	srv.Extra = (&web.UI{API: srv, BasePath: "/orders"}).Register
 	return srv.Handler(), c
 }
@@ -365,7 +376,18 @@ func TestDismissButton(t *testing.T) {
 	for _, p := range phases {
 		objs = append(objs, order("ord-"+strings.ToLower(string(p)), "user:default/sthings", p))
 	}
-	h, _ := handler(t, nil, objs...)
+	fakeGit := githubfake.New("stuttgart-things", "stuttgart-things", map[string]string{"clusters/x/demo.yaml": "kind: NativeVsphereVM\n"})
+	t.Cleanup(fakeGit.Close)
+	gh, err := delivery.New(fakeGit.URL, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs = append(objs, &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "machinery"}})
+	noGit, _ := handler(t, nil, objs...)
+	if _, body := get(t, noGit, "/orders/ui/orders/ord-failed", nil); strings.Contains(body, "/dismiss") {
+		t.Error("dismiss offered without repository access")
+	}
+	h, _ := handlerWithGit(t, nil, gh, objs...)
 	for _, p := range phases {
 		id := "ord-" + strings.ToLower(string(p))
 		code, body := get(t, h, "/orders/ui/orders/"+id, nil)
@@ -392,12 +414,13 @@ func TestDismissButton(t *testing.T) {
 		}
 	}
 
-	// A refusal shows its reason (here: no git configured).
+	// A refusal shows its reason (here: the order's file is on the base
+	// branch, without an order-id).
 	req := httptest.NewRequest("POST", "/orders/ui/orders/ord-failed/dismiss", strings.NewReader(url.Values{"reason": {"gone"}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), `<p class="error">dismiss is not configured</p>`) {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `<p class="error">dismiss refused, still there: file clusters/x/demo.yaml on main</p>`) {
 		t.Errorf("refusal: %d %s", rec.Code, rec.Body)
 	}
 }

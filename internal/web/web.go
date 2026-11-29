@@ -297,9 +297,9 @@ func (u *UI) load(w http.ResponseWriter, r *http.Request) (*api.Caller, *detailD
 	}
 	d.CanCancel = o.Status.Phase.BeforeMerge() && !o.Spec.Cancel && u.API.MayCancel(c, o)
 	d.CanTearDown = api.TeardownRefused(o) == "" && u.API.MayTearDown(c, o)
-	// The service checks what is left when asked; the button only needs
-	// the phase.
-	d.CanDismiss = o.Status.Phase.Dismissable() && u.API.MaySee(c, o)
+	// The service checks what is left when asked; the button needs the
+	// phase and the repository access the checks read with.
+	d.CanDismiss = o.Status.Phase.Dismissable() && u.API.Git != nil && u.API.MaySee(c, o)
 	return c, d, true
 }
 

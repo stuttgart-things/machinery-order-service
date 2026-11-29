@@ -15,9 +15,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/layout"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
+	"github.com/stuttgart-things/machinery-order-service/internal/render"
 )
 
 // DismissRequest is the body of POST /api/v1/orders/{id}/dismiss.
@@ -55,12 +57,14 @@ func (s *Server) Dismiss(ctx context.Context, c *Caller, id string, req DismissR
 		// not visible = not there for this caller (no hint that it exists)
 		return http.StatusNotFound, ErrorResponse{Error: "order not found"}
 	}
+	if o.Status.Phase == v1alpha1.PhaseDismissed {
+		// done already: a second click with the old resourceVersion is fine
+		return http.StatusOK, typed(o)
+	}
 	if req.ResourceVersion != "" && req.ResourceVersion != o.ResourceVersion {
 		return http.StatusConflict, ErrorResponse{Error: ErrChanged}
 	}
 	switch p := o.Status.Phase; {
-	case p == v1alpha1.PhaseDismissed:
-		return http.StatusOK, typed(o)
 	case p == "":
 		return http.StatusConflict, ErrorResponse{Error: "the order has no phase yet: only Failed or Cancelled orders can be dismissed"}
 	case !p.Dismissable():
@@ -203,8 +207,10 @@ func (s *Server) leftovers(ctx context.Context, o *v1alpha1.Order) (left map[str
 		}
 	}
 
-	// b. the order's own branches, as its status records them. A branch of
-	// the conventional name the status does not record is someone else's.
+	// b. the order's branches: those its status records, and the names the
+	// controller would have used (a branch may exist without a record, when
+	// the pull request could not be opened after the commit). Whose they are
+	// decides the head commit's trailer below.
 	var branches []ownBranch
 	var numbers []int
 	for _, d := range []*v1alpha1.DeliveryStatus{o.Status.Delivery, teardownDelivery(o)} {
@@ -222,6 +228,11 @@ func (s *Server) leftovers(ctx context.Context, o *v1alpha1.Order) (left map[str
 		}
 		if d.PullRequest != nil && d.PullRequest.Number > 0 {
 			numbers = append(numbers, d.PullRequest.Number)
+		}
+	}
+	for _, name := range s.conventionalBranches(ctx, o, mc) {
+		if !slices.ContainsFunc(branches, func(b ownBranch) bool { return b.name == name }) {
+			branches = append(branches, ownBranch{repo, name})
 		}
 	}
 	// Only a branch whose head commit carries this order's Order-Id trailer
@@ -290,6 +301,53 @@ func (s *Server) leftovers(ctx context.Context, o *v1alpha1.Order) (left map[str
 		}
 	}
 	return left, 0, ""
+}
+
+// conventionalBranches are the branch names the controller derives for o's
+// pull request (intake.ConventionFor, or AdoptConventionFor) and, with a
+// teardown asked for, its delete-claim branch (TeardownConventionFor).
+// When the template cannot be read now, both names ConventionFor can give
+// are checked. Without rendered files or an XR nothing was delivered, so
+// nothing is derived.
+func (s *Server) conventionalBranches(ctx context.Context, o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) []string {
+	var out []string
+	add := func(name string) {
+		if name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	rd := o.EffectiveRendered()
+	if rd != nil && len(rd.Files) > 0 {
+		switch {
+		case o.Spec.Adopted != nil:
+			if xr := o.Status.XRRef; xr != nil {
+				add(intake.AdoptConventionFor(o, xr).Branch)
+			} else if xr, err := intake.XRRef(rd); err == nil {
+				add(intake.AdoptConventionFor(o, xr).Branch)
+			}
+		default:
+			var tmpls []*render.Template
+			var t *render.Template
+			var err error
+			if s.Renderer != nil {
+				t, err = intake.For(s.Renderer, mc).Template(ctx, o.Spec.Template, "")
+			}
+			if s.Renderer != nil && err == nil {
+				tmpls = append(tmpls, t)
+			} else {
+				tmpls = append(tmpls, nil, &render.Template{Type: "xr-native-vm"})
+			}
+			for _, t := range tmpls {
+				if conv, err := intake.ConventionFor(o, rd, t); err == nil {
+					add(conv.Branch)
+				}
+			}
+		}
+	}
+	if o.Spec.Teardown != nil && o.Status.XRRef != nil {
+		add(intake.TeardownConventionFor(o, o.Status.Files).Branch)
+	}
+	return out
 }
 
 // ownFile reports whether a file on the base branch counts as the order's:
