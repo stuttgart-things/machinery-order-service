@@ -48,7 +48,7 @@ func TestAdoptClusterScopedXR(t *testing.T) {
 	}
 
 	// adopt: the plan records the scope, the file keeps its namespace line
-	res, err := adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "visuals.yaml"}, "user:default/root", "")
+	res, err := adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "visuals.yaml", Owner: "group:default/platform-team"}, "user:default/root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestAdoptClusterScopedXR(t *testing.T) {
 	// the order must not take it and keeps waiting.
 	e.machinery.Set("MinioBucket", "team", "legacy", machinery.Resource{Ready: true, StatusMessage: "the other one"})
 	e.machinery.SetAnyNamespace(true)
-	res, err = adopt.Plan(ctx, e.c, e.gh, e.renderer, nil, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "legacy.yaml"}, "user:default/root", "")
+	res, err = adopt.Plan(ctx, e.c, e.gh, e.renderer, nil, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "legacy.yaml", Owner: "group:default/platform-team"}, "user:default/root", "")
 	if err != nil {
 		t.Fatal(err)
 	}

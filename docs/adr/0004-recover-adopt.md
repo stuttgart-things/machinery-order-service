@@ -105,13 +105,22 @@ out until `hack/claim-deletion.py` can remove one** (today it refuses them,
 not be torn down through the service. Starting values: LabDA `machinery`
 `[MinioBucket]`, LabUL `machinery-labul` `[NativeProxmoxVM, MinioBucket]`. The service opens a pull request (branch `adopt/<xr>`,
 `chore(machinery): adopt <Kind> <name> as order <id>`) that replaces the file
-with **only three additions**: the `order-id` label, the `order-id`
-annotation and the `template` annotation (one-line edits, the rest of the
+with **only these additions**: the `order-id` label, the `order-id`
+annotation, the `template` annotation, `stuttgart-things.com/adopted-by`
+(the caller, from the token) and, when the file names no
+`stuttgart-things.com/owner`, the owner (one-line edits, the rest of the
 file byte for byte). The kustomization is not touched. After the merge the
 order follows the XR (`Merged` → `Applied` → `Ready`) and can be torn down
 through the service. `dryRun` answers with the order ID and the lines it
 would add, and creates nothing.
 
+- **owner** is required when the file names none: without one only admins
+  (and the adopter) would see the order. A file's own owner is kept; a
+  different one in the request is refused (409), adopt does not change
+  lines. The owner goes into the Order's parameters, where visibility
+  reads it. Recovery reads `owner` and `adopted-by` back from the file
+  (for every recovered order the owner; `adopted-by` is the orderer when
+  the file has no `requested-by`).
 - **template** is optional. Given, the service test-renders it (name = the
   XR's name plus `parameters`) and refuses it when the rendered XR is of
   another kind or API group. Not given: `adopted:<Kind>`, so the origin

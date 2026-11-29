@@ -19,6 +19,12 @@ const (
 	// annotation on the order's XR document (#4823): it lets a recovered
 	// Order name its template.
 	TemplateKey = "stuttgart-things.com/template"
+	// OwnerKey is the order's owner (user:… or group:…) on its XR
+	// document; whoever it names may see the order.
+	OwnerKey = "stuttgart-things.com/owner"
+	// AdoptedByKey is who adopted a hand-written XR (user:default/<name>),
+	// an annotation the adopt pull request adds to the XR document.
+	AdoptedByKey = "stuttgart-things.com/adopted-by"
 	// Finalizer keeps an Order until it is safe to forget it. Deleting an
 	// Order never tears anything down.
 	Finalizer = "order.machinery.stuttgart-things.com/finalizer"
