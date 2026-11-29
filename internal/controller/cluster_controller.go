@@ -60,7 +60,7 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if reader == nil {
 		reader = r.Client
 	}
-	cl, dialErr := machineryClient(ctx, reader, r.Machinery, r.Namespace, mc)
+	cl, dialErr := machinery.ClientFor(ctx, reader, r.Machinery, r.Namespace, mc)
 	if dialErr == nil && cl == nil && mc.Spec.Machinery != nil {
 		// a cluster with spec.machinery but a service without a dialer
 		// (never in serve): nothing to check against.

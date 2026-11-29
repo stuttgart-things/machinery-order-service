@@ -71,7 +71,7 @@ func TestRecoverOrders(t *testing.T) {
 	}
 
 	// A dry run creates nothing.
-	res, err := recovery.Run(ctx, e.c, gh, mc, "default", "user:default/root", true)
+	res, err := recovery.Run(ctx, e.c, gh, e.machinery, mc, "default", "user:default/root", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestRecoverOrders(t *testing.T) {
 		t.Fatalf("dry run created an Order: %v", err)
 	}
 
-	res, err = recovery.Run(ctx, e.c, gh, mc, "default", "user:default/root", false)
+	res, err = recovery.Run(ctx, e.c, gh, e.machinery, mc, "default", "user:default/root", false)
 	if err != nil || len(res.Recovered) != 3 {
 		t.Fatalf("recover %+v %v", res, err)
 	}
@@ -109,7 +109,7 @@ func TestRecoverOrders(t *testing.T) {
 	e.wait(t, "ord-0000000000aa", "old Ready", phase(v1alpha1.PhaseReady))
 
 	// A second run finds them all.
-	res, err = recovery.Run(ctx, e.c, gh, mc, "default", "user:default/root", false)
+	res, err = recovery.Run(ctx, e.c, gh, e.machinery, mc, "default", "user:default/root", false)
 	if err != nil || len(res.Recovered) != 0 || res.Existing != 3 {
 		t.Fatalf("second run %+v %v", res, err)
 	}
@@ -215,7 +215,7 @@ func TestRecoverOpenPRs(t *testing.T) {
 	if err := e.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
 		t.Fatal(err)
 	}
-	res, err := recovery.Run(ctx, e.c, e.gh, mc, "default", "user:default/root", true)
+	res, err := recovery.Run(ctx, e.c, e.gh, e.machinery, mc, "default", "user:default/root", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestRecoverOpenPRs(t *testing.T) {
 			t.Errorf("dry run: %s phase %s", c.OrderID, c.Phase)
 		}
 	}
-	if _, err := recovery.Run(ctx, e.c, e.gh, mc, "default", "user:default/root", false); err != nil {
+	if _, err := recovery.Run(ctx, e.c, e.gh, e.machinery, mc, "default", "user:default/root", false); err != nil {
 		t.Fatal(err)
 	}
 

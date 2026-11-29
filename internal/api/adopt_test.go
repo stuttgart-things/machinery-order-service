@@ -12,6 +12,8 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
+	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
+	"github.com/stuttgart-things/machinery-order-service/internal/machinery/machinerytest"
 )
 
 const xrsDir = "clusters/labda/vsphere/machinery-xrs/"
@@ -110,6 +112,28 @@ func TestAdopt(t *testing.T) {
 		t.Fatalf("dry run created %d orders (%v)", len(list.Items), err)
 	}
 
+	// with machinery: the dry run tells the live XR's scope. "data" is a
+	// cluster-scoped bucket whose file says namespace default (#45).
+	fake := &machinerytest.Fake{}
+	fake.Set("MinioBucket", "", "data", machinery.Resource{Ready: true})
+	fake.Set("NativeVsphereVM", "default", "hand-vm", machinery.Resource{Ready: true})
+	s.srv.Machinery = fake
+	if err := s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.Machinery = &v1alpha1.Machinery{Endpoint: "machinery:50051", Insecure: true}
+	if err := s.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+	rec, out = s.do(t, "POST", "/api/v1/adopt", admin, req("data.yaml", map[string]any{"dryRun": true}))
+	if rec.Code != 200 || out["scope"] != "Cluster" || out["namespace"] != nil {
+		t.Fatalf("dry run, cluster-scoped: %d %v", rec.Code, out)
+	}
+	rec, out = s.do(t, "POST", "/api/v1/adopt", admin, req("hand-vm.yaml", map[string]any{"dryRun": true}))
+	if rec.Code != 200 || out["scope"] != "Namespaced" || out["namespace"] != "default" {
+		t.Fatalf("dry run, namespaced: %d %v", rec.Code, out)
+	}
+
 	// without template: adopted:<Kind>
 	rec, out = s.do(t, "POST", "/api/v1/adopt", admin, req("hand-vm.yaml", map[string]any{"reason": "take it over"}))
 	if rec.Code != 201 || out["template"] != "adopted:NativeVsphereVM" {
@@ -121,6 +145,7 @@ func TestAdopt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if o.Spec.Adopted == nil || o.Spec.Adopted.Path != xrsDir+"hand-vm.yaml" || o.Spec.Adopted.By != "user:default/root" ||
+		o.Spec.Adopted.XRScope != v1alpha1.ScopeNamespaced ||
 		o.Spec.RequestedBy != "user:default/root" || o.Spec.Template != "adopted:NativeVsphereVM" || len(o.Spec.Rendered.Files) != 1 {
 		t.Fatalf("order %+v", o.Spec)
 	}

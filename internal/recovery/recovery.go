@@ -27,6 +27,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/layout"
+	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 )
 
 // Git is what recovery reads from the repository. *delivery.GitHub
@@ -52,11 +53,14 @@ var orderID = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Candidate is one order found in git.
 type Candidate struct {
-	OrderID     string   `json:"orderID"`
-	Path        string   `json:"path"`
-	Kind        string   `json:"kind"`
-	Name        string   `json:"name"`
-	Namespace   string   `json:"namespace,omitempty"`
+	OrderID   string `json:"orderID"`
+	Path      string `json:"path"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+	// Scope is the live XR's scope as machinery sees it (Cluster or
+	// Namespaced), empty when unknown (not live, no machinery).
+	Scope       string   `json:"scope,omitempty"`
 	Template    string   `json:"template"`
 	RequestedBy string   `json:"requestedBy,omitempty"`
 	Files       []string `json:"files"`
@@ -100,7 +104,11 @@ func Repository(mc *v1alpha1.ManagementCluster) (string, string) {
 
 // Run recovers the Orders of mc that are missing in namespace. by is who
 // asked; with dryRun nothing is created.
-func Run(ctx context.Context, c client.Client, git Git, mc *v1alpha1.ManagementCluster, namespace, by string, dryRun bool) (*Result, error) {
+//
+// mcl is the cluster's machinery: it tells each XR's scope, which the
+// recovered Order keeps (a cluster-scoped XR's file may carry a namespace
+// Kubernetes ignores, #45). nil leaves the scope unknown.
+func Run(ctx context.Context, c client.Client, git Git, mcl machinery.Client, mc *v1alpha1.ManagementCluster, namespace, by string, dryRun bool) (*Result, error) {
 	dir := strings.TrimRight(mc.Spec.GitOps.OrdersPath, "/")
 	if dir == "" {
 		return nil, fmt.Errorf("ManagementCluster %s has no spec.gitops.ordersPath", mc.Name)
@@ -216,6 +224,15 @@ func Run(ctx context.Context, c client.Client, git Git, mc *v1alpha1.ManagementC
 			return nil, err
 		}
 		res.Recovered = append(res.Recovered, *cand)
+	}
+	for i := range res.Recovered {
+		cand := &res.Recovered[i]
+		if cand.Scope = machinery.ScopeOf(ctx, mcl, cand.Kind, cand.Name, cand.Namespace); cand.Scope == v1alpha1.ScopeCluster {
+			cand.Namespace = ""
+		}
+		if cand.order != nil && cand.order.Spec.Recovered != nil {
+			cand.order.Spec.Recovered.XRScope = cand.Scope
+		}
 	}
 	if dryRun {
 		return res, nil

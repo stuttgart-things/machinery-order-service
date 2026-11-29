@@ -41,6 +41,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/capabilities"
 	"github.com/stuttgart-things/machinery-order-service/internal/clusterhealth"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
+	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
 	"github.com/stuttgart-things/machinery-order-service/internal/render"
 	"github.com/stuttgart-things/machinery-order-service/internal/version"
@@ -60,6 +61,10 @@ type Server struct {
 	Ready func() bool
 	// Git reads the repository for POST /api/v1/recover; nil turns it off.
 	Git recovery.Git
+	// Machinery tells recover and adopt the live XR's scope (#45); nil
+	// leaves it unknown. APIReader reads its token Secrets (uncached).
+	Machinery machinery.Dialer
+	APIReader client.Reader
 	// Extra registers more routes under BasePath (the web UI).
 	Extra func(mux *http.ServeMux, prefix string)
 }
@@ -407,7 +412,7 @@ func (s *Server) Recover(ctx context.Context, c *Caller, req RecoverRequest) (in
 		if mcs[i].Spec.GitOps.OrdersPath == "" {
 			continue
 		}
-		res, err := recovery.Run(ctx, s.Client, s.Git, &mcs[i], s.Namespace, by, req.DryRun)
+		res, err := recovery.Run(ctx, s.Client, s.Git, s.machineryFor(ctx, &mcs[i]), &mcs[i], s.Namespace, by, req.DryRun)
 		if err != nil {
 			return http.StatusBadGateway, ErrorResponse{Error: fmt.Sprintf("%s: %v", mcs[i].Name, err)}
 		}
@@ -419,6 +424,21 @@ func (s *Server) Recover(ctx context.Context, c *Caller, req RecoverRequest) (in
 		out.Results = append(out.Results, *res)
 	}
 	return http.StatusOK, out
+}
+
+// machineryFor is mc's machinery for recover and adopt, or nil (none
+// configured, or it cannot be dialed: the XR's scope is then unknown).
+func (s *Server) machineryFor(ctx context.Context, mc *v1alpha1.ManagementCluster) machinery.Client {
+	reader := s.APIReader
+	if reader == nil {
+		reader = s.Client
+	}
+	mcl, err := machinery.ClientFor(ctx, reader, s.Machinery, s.Namespace, mc)
+	if err != nil {
+		slog.Warn("machinery unavailable: XR scope unknown", "cluster", mc.Name, "error", err)
+		return nil
+	}
+	return mcl
 }
 
 // Adopt takes over a hand-written XR as an order (#4823): a pull request
@@ -451,7 +471,7 @@ func (s *Server) Adopt(ctx context.Context, c *Caller, req adopt.Request) (int, 
 			by = c.Ref
 		}
 	}
-	res, err := adopt.Plan(ctx, s.Client, s.Git, s.Renderer, mc, s.Namespace, req, by, token)
+	res, err := adopt.Plan(ctx, s.Client, s.Git, s.Renderer, s.machineryFor(ctx, mc), mc, s.Namespace, req, by, token)
 	if err != nil {
 		var ae *adopt.Error
 		if errors.As(err, &ae) {

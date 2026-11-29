@@ -23,6 +23,11 @@ type Fake struct {
 	// unwatched kinds answer List with machinery.ErrKindNotWatched.
 	unwatched map[string]bool
 	down      bool
+	// AnyNamespace makes Get without a namespace answer an object of that
+	// kind and name in any namespace: a machinery that got the lookup
+	// wrong (the real one finds only cluster-scoped objects then), to test
+	// that callers do not take such an answer.
+	AnyNamespace bool
 	// Dialed are the endpoints asked for.
 	Dialed []machinery.Endpoint
 }
@@ -61,6 +66,13 @@ func (f *Fake) Unwatch(kinds ...string) {
 	}
 }
 
+// SetAnyNamespace switches AnyNamespace while the fake is in use.
+func (f *Fake) SetAnyNamespace(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.AnyNamespace = on
+}
+
 // SetDown makes every call fail (machinery unreachable) or answer again.
 func (f *Fake) SetDown(down bool) {
 	f.mu.Lock()
@@ -84,6 +96,18 @@ func (f *Fake) Get(_ context.Context, kind, name, namespace string) (*machinery.
 		return nil, ErrDown
 	}
 	r, ok := f.objects[key(kind, namespace, name)]
+	if !ok && namespace == "" && f.AnyNamespace {
+		var keys []string
+		for k := range f.objects {
+			if strings.HasPrefix(k, kind+"/") && strings.HasSuffix(k, "/"+name) {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys)
+		if len(keys) > 0 {
+			r, ok = f.objects[keys[0]], true
+		}
+	}
 	if !ok {
 		return &machinery.Resource{}, nil
 	}

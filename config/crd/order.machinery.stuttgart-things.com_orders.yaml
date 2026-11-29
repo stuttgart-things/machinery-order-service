@@ -92,6 +92,15 @@ spec:
                   path:
                     description: Path is the XR's file.
                     type: string
+                  xrScope:
+                    description: |-
+                      XRScope is the XR's scope as machinery saw it when adopted (Cluster
+                      or Namespaced); empty when unknown. A cluster-scoped XR is followed
+                      without a namespace, whatever its file says (#45).
+                    enum:
+                    - Cluster
+                    - Namespaced
+                    type: string
                 required:
                 - at
                 - contentSHA256
@@ -232,6 +241,14 @@ spec:
                     - branch
                     - pullRequest
                     type: object
+                  xrScope:
+                    description: |-
+                      XRScope is the XR's scope as machinery saw it when recovered (Cluster
+                      or Namespaced); empty when unknown (#45).
+                    enum:
+                    - Cluster
+                    - Namespaced
+                    type: string
                 required:
                 - at
                 - path
@@ -704,6 +721,18 @@ spec:
                   name:
                     type: string
                   namespace:
+                    description: Namespace is the XR's namespace; empty for a cluster-scoped
+                      XR.
+                    type: string
+                  scope:
+                    description: |-
+                      Scope is Cluster or Namespaced once the service knows it (machinery
+                      answered); empty = unknown. With Scope unknown and a namespace set, a
+                      lookup that finds nothing tries once without the namespace, and takes
+                      only a cluster-scoped object (#45).
+                    enum:
+                    - Cluster
+                    - Namespaced
                     type: string
                 required:
                 - kind

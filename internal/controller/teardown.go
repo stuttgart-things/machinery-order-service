@@ -157,8 +157,8 @@ func (r *OrderReconciler) followTeardown(ctx context.Context, o *v1alpha1.Order)
 		o.Status.Message = fmt.Sprintf("teardown merged; ManagementCluster %s names no machinery, so whether the XR is gone is unknown", mc.Name)
 		return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
 	}
+	res, err := r.lookup(ctx, o, mcl)
 	x := o.Status.XRRef
-	res, err := mcl.Get(ctx, x.Kind, x.Name, x.Namespace)
 	if err != nil {
 		meta.SetStatusCondition(&o.Status.Conditions, metav1.Condition{
 			Type: ConditionLive, Status: metav1.ConditionUnknown, Reason: "MachineryError", Message: err.Error(),
