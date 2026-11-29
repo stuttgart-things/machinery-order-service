@@ -43,7 +43,6 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
-	"github.com/stuttgart-things/machinery-order-service/internal/render"
 	"github.com/stuttgart-things/machinery-order-service/internal/version"
 )
 
@@ -622,18 +621,11 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 	}
 	rd, err := intake.Render(ctx, s.Renderer, o, mc, c.Token)
 	if err != nil {
-		var ie *intake.InvalidError
-		var ae *render.APIError
-		switch {
-		case errors.As(err, &ie):
-			return http.StatusBadRequest, ErrorResponse{Error: ie.Msg}
-		case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
-			return http.StatusBadRequest, ErrorResponse{Error: fmt.Sprintf("unknown template %q", req.Template)}
-		case errors.As(err, &ae) && ae.Status/100 == 4:
-			return ae.Status, ErrorResponse{Error: ae.Message, Fields: ae.Fields}
+		status, msg, fields := intake.RenderStatus(err, req.Template)
+		if status/100 == 5 {
+			slog.Error("render failed", "template", req.Template, "status", status, "error", err)
 		}
-		slog.Error("render failed", "template", req.Template, "error", err)
-		return http.StatusBadGateway, ErrorResponse{Error: err.Error()}
+		return status, ErrorResponse{Error: msg, Fields: fields}
 	}
 	o.Spec.Rendered = rd
 	xr, xrErr := intake.XRRef(rd)

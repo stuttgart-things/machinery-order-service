@@ -10,6 +10,7 @@ import (
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
+	"github.com/stuttgart-things/machinery-order-service/internal/render"
 	"github.com/stuttgart-things/machinery-order-service/internal/render/rendertest"
 )
 
@@ -171,5 +172,29 @@ func TestXREnvironment(t *testing.T) {
 	// no document names its own file
 	if got := intake.XREnvironment(&v1alpha1.Rendered{Files: []v1alpha1.RenderedFile{{Path: "x.yaml", Content: "kind: ConfigMap\n"}}}); got != "" {
 		t.Errorf("no XR: %q", got)
+	}
+}
+
+// TestRenderStatus (#44): the request's errors keep their 4xx,
+// claim-machinery-api's trouble is a 502 or 503 with the cause.
+func TestRenderStatus(t *testing.T) {
+	for _, c := range []struct {
+		err    error
+		status int
+		msg    string
+	}{
+		{&intake.InvalidError{Msg: "parameters: bad"}, 400, "parameters: bad"},
+		{&render.APIError{Status: 404, Message: "not found"}, 400, `unknown template "minio-bucket"`},
+		{&render.APIError{Status: 400, Message: "invalid parameters", Fields: map[string]string{"size": "no"}}, 400, "invalid parameters"},
+		{&render.APIError{Status: 403, Message: "not yours"}, 403, "not yours"},
+		{&render.APIError{Status: 503, Message: "upstream connect error"}, 503, "claim-machinery-api answered 503: upstream connect error"},
+		{&render.APIError{Status: 504, Message: "timeout"}, 502, "claim-machinery-api answered 504: timeout"},
+		{&render.APIError{Status: 500, Message: "boom"}, 502, "claim-machinery-api answered 500: boom"},
+		{errors.New("claim-machinery-api: dial tcp: connection refused"), 502, "connection refused"},
+	} {
+		status, msg, _ := intake.RenderStatus(c.err, "minio-bucket")
+		if status != c.status || !strings.Contains(msg, c.msg) {
+			t.Errorf("%v: %d %q, want %d %q", c.err, status, msg, c.status, c.msg)
+		}
 	}
 }

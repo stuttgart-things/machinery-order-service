@@ -266,6 +266,10 @@ func checkKind(ctx context.Context, r intake.Renderer, mc *v1alpha1.ManagementCl
 	}
 	rd, err := intake.Render(ctx, r, probe, mc, token)
 	if err != nil {
+		if status, _, _ := intake.RenderStatus(err, req.Template); status/100 == 5 {
+			// claim-machinery-api's trouble, not the request's (#44)
+			return refuse(status, "template %s: cannot check its kind, claim-machinery-api is unavailable; try again: %v", req.Template, err)
+		}
 		return refuse(400, "template %s: cannot check its kind with a test render (name=%s; pass the other required parameters in \"parameters\"): %v",
 			req.Template, xr.Name, err)
 	}

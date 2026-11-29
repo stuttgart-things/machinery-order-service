@@ -115,7 +115,10 @@ would add, and creates nothing.
 - **template** is optional. Given, the service test-renders it (name = the
   XR's name plus `parameters`) and refuses it when the rendered XR is of
   another kind or API group. Not given: `adopted:<Kind>`, so the origin
-  stays visible (`recovered:<Kind>` is recovery's).
+  stays visible (`recovered:<Kind>` is recovery's). When claim-machinery-api
+  cannot answer the test render (5xx, no answer; after one retry), adopt
+  answers 502/503 with the cause, not 400: the request is fine, try again
+  (machinery-order-service#44; `POST /api/v1/orders` the same).
 - **Refused**: a cluster with empty `adoptKinds` or a kind not in it (403);
   a file outside `adoptPaths`; XR names in the ManagementCluster's
   `spec.adoptExclude` (403) -- the exclusions live with the cluster, not in
