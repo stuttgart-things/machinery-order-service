@@ -176,6 +176,12 @@ type AdoptedFrom struct {
 	// ContentSHA256 is the hex SHA-256 of the file as it was when adopted:
 	// the pull request is refused when the file changed since.
 	ContentSHA256 string `json:"contentSHA256"`
+	// XRScope is the XR's scope as machinery saw it when adopted (Cluster
+	// or Namespaced); empty when unknown. A cluster-scoped XR is followed
+	// without a namespace, whatever its file says (#45).
+	// +kubebuilder:validation:Enum=Cluster;Namespaced
+	// +optional
+	XRScope string `json:"xrScope,omitempty"`
 	// By is who adopted it (user:default/<name>).
 	// +optional
 	By string `json:"by,omitempty"`
@@ -213,6 +219,11 @@ type RecoveredFrom struct {
 	// Order starts in TeardownPROpen (spec.teardown is attempt 1).
 	// +optional
 	Teardown *RecoveredTeardown `json:"teardown,omitempty"`
+	// XRScope is the XR's scope as machinery saw it when recovered (Cluster
+	// or Namespaced); empty when unknown (#45).
+	// +kubebuilder:validation:Enum=Cluster;Namespaced
+	// +optional
+	XRScope string `json:"xrScope,omitempty"`
 	// By is who asked for the recovery (user:default/<name>).
 	// +optional
 	By string `json:"by,omitempty"`
@@ -334,13 +345,27 @@ type Rendered struct {
 	RenderedAt metav1.Time `json:"renderedAt"`
 }
 
+// Scopes of an XR (ObjectRef.Scope).
+const (
+	ScopeCluster    = "Cluster"
+	ScopeNamespaced = "Namespaced"
+)
+
 // ObjectRef names the XR the order creates.
 type ObjectRef struct {
 	APIVersion string `json:"apiVersion,omitempty"`
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
+	// Namespace is the XR's namespace; empty for a cluster-scoped XR.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
+	// Scope is Cluster or Namespaced once the service knows it (machinery
+	// answered); empty = unknown. With Scope unknown and a namespace set, a
+	// lookup that finds nothing tries once without the namespace, and takes
+	// only a cluster-scoped object (#45).
+	// +kubebuilder:validation:Enum=Cluster;Namespaced
+	// +optional
+	Scope string `json:"scope,omitempty"`
 }
 
 // PullRequest is the pull request that delivers the order.

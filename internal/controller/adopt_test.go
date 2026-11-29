@@ -39,7 +39,7 @@ func TestAdoptLifecycle(t *testing.T) {
 	if err := e.c.Update(ctx, mc); err != nil {
 		t.Fatal(err)
 	}
-	res, err := adopt.Plan(ctx, e.c, e.gh, e.renderer, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "hand.yaml"}, "user:default/root", "")
+	res, err := adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "hand.yaml"}, "user:default/root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestAdoptLifecycle(t *testing.T) {
 	}
 	e.gone(t, adopted)
 	e.startManager(t)
-	rec, err := recovery.Run(ctx, e.c, e.gh, mc, "default", "user:default/root", false)
+	rec, err := recovery.Run(ctx, e.c, e.gh, e.machinery, mc, "default", "user:default/root", false)
 	if err != nil || len(rec.Recovered) != 1 || rec.Recovered[0].OrderID != adopted || rec.Recovered[0].Path != dir+"hand.yaml" ||
 		rec.Recovered[0].Template != "adopted:NativeVsphereVM" {
 		t.Fatalf("recover %+v %v", rec, err)
@@ -99,7 +99,7 @@ func TestAdoptLifecycle(t *testing.T) {
 	}
 
 	// The file changes on main after the adopt, before the pull request.
-	res, err = adopt.Plan(ctx, e.c, e.gh, e.renderer, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "moved.yaml"}, "user:default/root", "")
+	res, err = adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "moved.yaml"}, "user:default/root", "")
 	if err != nil {
 		t.Fatal(err)
 	}

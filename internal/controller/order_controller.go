@@ -28,7 +28,6 @@ import (
 	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -303,6 +302,7 @@ func (r *OrderReconciler) recovered(ctx context.Context, o *v1alpha1.Order) (ctr
 		SetPhase(o, v1alpha1.PhaseFailed, "recovered: "+err.Error())
 		return ctrl.Result{}, nil
 	}
+	machinery.WithScope(xr, rc.XRScope)
 	mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -399,6 +399,9 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 	}
 	if why := capabilities.Check(mc, x, time.Now()); why != "" {
 		return fail(o, "placement", &intake.InvalidError{Msg: why})
+	}
+	if a := o.Spec.Adopted; a != nil {
+		machinery.WithScope(xr, a.XRScope)
 	}
 	o.Status.XRRef = xr
 	o.Status.Files = intake.Paths(rd)
@@ -628,34 +631,7 @@ func (r *OrderReconciler) machineryFor(ctx context.Context, mc *v1alpha1.Managem
 	if reader == nil {
 		reader = r.Client
 	}
-	return machineryClient(ctx, reader, r.Machinery, r.Namespace, mc)
-}
-
-// machineryClient dials the cluster's machinery, reading its token Secret
-// with reader (namespace defaults to ns). nil, nil when the cluster has no
-// spec.machinery or there is no dialer.
-func machineryClient(ctx context.Context, reader client.Reader, d machinery.Dialer, ns string, mc *v1alpha1.ManagementCluster) (machinery.Client, error) {
-	m := mc.Spec.Machinery
-	if m == nil || d == nil {
-		return nil, nil
-	}
-	ep := machinery.Endpoint{Address: m.Endpoint, Insecure: m.Insecure}
-	if ref := m.TokenSecretRef; ref != nil {
-		sns := ref.Namespace
-		if sns == "" {
-			sns = ns
-		}
-		key := ref.Key
-		if key == "" {
-			key = "token"
-		}
-		sec := &corev1.Secret{}
-		if err := reader.Get(ctx, types.NamespacedName{Namespace: sns, Name: ref.Name}, sec); err != nil {
-			return nil, fmt.Errorf("machinery token of %s: %w", mc.Name, err)
-		}
-		ep.Token = strings.TrimSpace(string(sec.Data[key]))
-	}
-	return d.Dial(ep)
+	return machinery.ClientFor(ctx, reader, r.Machinery, r.Namespace, mc)
 }
 
 // RevisionSHA takes the commit out of a Flux revision (main@sha1:<sha>,
@@ -751,7 +727,7 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 	if x == nil {
 		return ctrl.Result{}, errors.New("the order has no XR reference")
 	}
-	res, err := mcl.Get(ctx, x.Kind, x.Name, x.Namespace)
+	res, err := r.lookup(ctx, o, mcl)
 	if err != nil {
 		meta.SetStatusCondition(&o.Status.Conditions, metav1.Condition{
 			Type: ConditionLive, Status: metav1.ConditionUnknown, Reason: "MachineryError", Message: err.Error(),
@@ -759,6 +735,7 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 		})
 		return ctrl.Result{}, err
 	}
+	x = o.Status.XRRef
 	now := metav1.Now()
 	// Once the XR was Ready, its absence means it is gone, not "not yet".
 	wasReady := o.Status.Phase == v1alpha1.PhaseReady || o.Status.Phase == v1alpha1.PhaseDeleted
@@ -803,6 +780,23 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 		return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
 	}
 	return ctrl.Result{RequeueAfter: r.LivePoll}, nil
+}
+
+// lookup asks machinery for the order's XR (machinery.Lookup). When the XR
+// turns out to be cluster-scoped although its reference carries a namespace
+// (a hand-written file's leftover metadata.namespace, #45), the corrected
+// reference is kept in the status.
+func (r *OrderReconciler) lookup(ctx context.Context, o *v1alpha1.Order, mcl machinery.Client) (*machinery.Resource, error) {
+	res, fixed, err := machinery.Lookup(ctx, mcl, *o.Status.XRRef)
+	if err != nil {
+		return nil, err
+	}
+	if fixed != nil {
+		log.FromContext(ctx).Info("XR is cluster-scoped: following it without a namespace",
+			"order", o.Name, "kind", fixed.Kind, "name", fixed.Name, "was", o.Status.XRRef.Namespace)
+		o.Status.XRRef = fixed
+	}
+	return res, nil
 }
 
 func short(sha string) string {

@@ -29,6 +29,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/capabilities"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/layout"
+	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
 	"github.com/stuttgart-things/machinery-order-service/internal/yamledit"
 )
@@ -55,14 +56,18 @@ type Request struct {
 
 // Result is what adopt did (dry run: would do).
 type Result struct {
-	OrderID   string   `json:"orderID"`
-	Path      string   `json:"path"`
-	Kind      string   `json:"kind"`
-	Name      string   `json:"name"`
-	Namespace string   `json:"namespace,omitempty"`
-	Template  string   `json:"template"`
-	Added     []string `json:"added"`
-	DryRun    bool     `json:"dryRun"`
+	OrderID   string `json:"orderID"`
+	Path      string `json:"path"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+	// Scope is the live XR's scope as machinery sees it (Cluster or
+	// Namespaced), empty when unknown. A cluster-scoped XR is followed
+	// without a namespace, whatever its file says; the file stays as it is.
+	Scope    string   `json:"scope,omitempty"`
+	Template string   `json:"template"`
+	Added    []string `json:"added"`
+	DryRun   bool     `json:"dryRun"`
 
 	Order *v1alpha1.Order `json:"-"`
 }
@@ -81,7 +86,9 @@ func refuse(status int, format string, args ...any) error {
 
 // Plan checks the request and builds the Order (not created). by is the
 // caller (user:default/<name>), token its bearer token for the test render.
-func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Renderer, mc *v1alpha1.ManagementCluster,
+// mcl is the cluster's machinery, which tells the XR's scope; nil leaves it
+// unknown.
+func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Renderer, mcl machinery.Client, mc *v1alpha1.ManagementCluster,
 	namespace string, req Request, by, token string) (*Result, error) {
 	if len(mc.Spec.AdoptKinds) == 0 {
 		return nil, refuse(403, "adopt is off on ManagementCluster %s (spec.adoptKinds is empty)", mc.Name)
@@ -168,6 +175,14 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 		return nil, err
 	}
 
+	// the live XR's scope: a cluster-scoped XR's file may carry a
+	// namespace Kubernetes ignores, which must not go into the XR reference
+	scope := machinery.ScopeOf(ctx, mcl, xr.Kind, xr.Name, xr.Namespace)
+	xrNamespace := xr.Namespace
+	if scope == v1alpha1.ScopeCluster {
+		xrNamespace = ""
+	}
+
 	id := intake.NewOrderID()
 	doc := xr.Content
 	var added []string
@@ -204,13 +219,13 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 				Files:      []v1alpha1.RenderedFile{{Path: req.Path, Content: edited}},
 				RenderedAt: metav1.NewTime(time.Now().UTC().Truncate(time.Second)),
 			},
-			Adopted: &v1alpha1.AdoptedFrom{Path: req.Path, ContentSHA256: hex.EncodeToString(sum[:]), By: by, At: now},
+			Adopted: &v1alpha1.AdoptedFrom{Path: req.Path, ContentSHA256: hex.EncodeToString(sum[:]), XRScope: scope, By: by, At: now},
 		},
 	}
 	if by != "" {
 		o.Annotations = map[string]string{v1alpha1.RequestedByKey: by}
 	}
-	return &Result{OrderID: id, Path: req.Path, Kind: xr.Kind, Name: xr.Name, Namespace: xr.Namespace,
+	return &Result{OrderID: id, Path: req.Path, Kind: xr.Kind, Name: xr.Name, Namespace: xrNamespace, Scope: scope,
 		Template: template, Added: added, DryRun: req.DryRun, Order: o}, nil
 }
 

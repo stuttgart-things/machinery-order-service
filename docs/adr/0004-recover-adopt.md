@@ -124,12 +124,36 @@ would add, and creates nothing.
   adopts already (409); a file with no or several self-naming documents.
 - The pull request carries the SHA-256 of the file as it was adopted: if
   the file changed on the base branch since, the order ends `Failed`
-  instead of overwriting the change.
+  instead of overwriting the change. It is checked only when the adopt
+  pull request is opened. A later change of the file on the base branch
+  does not touch the order; teardown and recovery take the file as it is
+  then.
 
 Recovery reads the `adoptPaths` besides the orders directory -- there only
 documents with an `order-id`, i.e. adopted ones -- so an adopted order whose
 CR is lost comes back with its ID (an open adopt pull request too, in
 `PROpen`).
+
+### The XR's scope
+
+A hand-written file may carry a `metadata.namespace` its XR does not have:
+Kubernetes ignores it for a cluster-scoped kind (a `MinioBucket` with
+`namespace: default`). The service used to copy it into the Order's XR
+reference and asked machinery for a namespaced object that does not exist,
+so the order never left `Applied` (machinery-order-service#45).
+
+- Adopt and recovery ask machinery for the live XR's scope and keep it:
+  `spec.adopted.xrScope` / `spec.recovered.xrScope`, and
+  `status.xrRef.scope` (`Cluster` or `Namespaced`). A `Cluster` XR is
+  followed without a namespace. The file stays as it is. The dry runs show
+  the `scope`.
+- For Orders without a known scope (older ones, or machinery did not see
+  the XR then), the lookup that finds nothing with the namespace tries once
+  without it. machinery answers such a request by name alone, which only
+  matches cluster-scoped objects (its informer cache keys namespaced ones
+  as `namespace/name`); a hit that reports a namespace anyway is not taken.
+  A namespaced XR of the same name in another namespace is never the
+  order's. The corrected reference is kept in the status.
 
 ## Consequences
 
