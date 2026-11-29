@@ -424,3 +424,51 @@ func TestDismissButton(t *testing.T) {
 		t.Errorf("refusal: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// TestActionFormsShowRefusals: cancel, teardown and dismiss put a refusal
+// (4xx/5xx, <p class="error">) into the form's .result; htmx 2 would
+// otherwise drop the answer and the click looks like it did nothing (#52).
+func TestActionFormsShowRefusals(t *testing.T) {
+	h, _ := handler(t, nil, order("ord-open", "alice", v1alpha1.PhasePROpen), order("ord-ready", "alice", v1alpha1.PhaseReady))
+
+	// form is the <form> of one action in a detail page.
+	form := func(body, id, action string) string {
+		i := strings.Index(body, `hx-post="ui/orders/`+id+`/`+action+`"`)
+		if i < 0 {
+			return ""
+		}
+		end := strings.Index(body[i:], "</form>")
+		if end < 0 {
+			return ""
+		}
+		return body[i : i+end]
+	}
+	// the attribute exactly as htmx must see it (html/template leaves it alone)
+	const swap = `hx-on::before-swap="if (event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; event.detail.isError = false; event.detail.target = this.querySelector('.result'); }"`
+	for _, tc := range []struct{ id, action string }{{"ord-open", "cancel"}, {"ord-ready", "teardown"}} {
+		_, body := get(t, h, "/orders/ui/orders/"+tc.id, nil)
+		f := form(body, tc.id, tc.action)
+		if f == "" {
+			t.Fatalf("%s: no %s form", tc.id, tc.action)
+		}
+		if !strings.Contains(f, swap) || !strings.Contains(f, `<div class="result"></div>`) {
+			t.Errorf("%s form does not show refusals:\n%s", tc.action, f)
+		}
+	}
+
+	post := func(path string, v url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	// Cancel after the merge is refused with the reason.
+	if rec := post("/orders/ui/orders/ord-ready/cancel", nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `<p class="error">the order is merged: cancelling is not possible`) {
+		t.Errorf("cancel refusal: %d %s", rec.Code, rec.Body)
+	}
+	// A teardown of an order that changed since it was read is refused.
+	if rec := post("/orders/ui/orders/ord-ready/teardown", url.Values{"resourceVersion": {"1"}}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `<p class="error">the order changed since it was read`) {
+		t.Errorf("teardown refusal: %d %s", rec.Code, rec.Body)
+	}
+}
