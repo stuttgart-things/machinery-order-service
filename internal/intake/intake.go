@@ -10,7 +10,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"path"
 	"regexp"
 	"strings"
@@ -78,6 +80,30 @@ func For(r Renderer, mc *v1alpha1.ManagementCluster) Renderer {
 type InvalidError struct{ Msg string }
 
 func (e *InvalidError) Error() string { return e.Msg }
+
+// RenderStatus is how to answer a client whose request failed in Render
+// (POST /api/v1/orders, the test render of POST /api/v1/adopt): the HTTP
+// status, the message and, for invalid parameters, the fields.
+//
+// The request's fault (InvalidError, a 4xx of claim-machinery-api) keeps
+// its 4xx; a 404 is an unknown template. claim-machinery-api's own trouble
+// (5xx, no answer) is not the caller's: 503 when it answered 503, 502
+// otherwise, with the cause in the message (machinery-order-service#44).
+func RenderStatus(err error, template string) (status int, msg string, fields map[string]string) {
+	var ie *InvalidError
+	var ae *render.APIError
+	switch {
+	case errors.As(err, &ie):
+		return http.StatusBadRequest, ie.Msg, nil
+	case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
+		return http.StatusBadRequest, fmt.Sprintf("unknown template %q", template), nil
+	case errors.As(err, &ae) && ae.Status/100 == 4:
+		return ae.Status, ae.Message, ae.Fields
+	case errors.As(err, &ae) && ae.Status == http.StatusServiceUnavailable:
+		return http.StatusServiceUnavailable, err.Error(), nil
+	}
+	return http.StatusBadGateway, err.Error(), nil
+}
 
 // UserParameters decodes spec.parameters.
 func UserParameters(o *v1alpha1.Order) (map[string]any, error) {

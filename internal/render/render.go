@@ -46,6 +46,10 @@ type Client struct {
 	HTTP    *http.Client
 	// Service is the service's own token, used when the caller has none.
 	Service TokenSource
+	// RetryDelay is the pause before Render's one retry after
+	// claim-machinery-api was unavailable (IsUnavailable); 0 means 1s,
+	// a negative value turns the retry off.
+	RetryDelay time.Duration
 }
 
 // FromEnv builds a client from CLAIM_API_*; an error when CLAIM_API_URL is
@@ -127,9 +131,49 @@ func IsCallerError(err error) bool {
 	return false
 }
 
+// IsUnavailable reports whether err says claim-machinery-api (or the
+// gateway in front of it) could not answer: 502, 503 or 504, or no answer at
+// all. That is not the caller's fault, and trying again may help: a render
+// has no side effects. A cancelled or timed-out request context is not.
+func IsUnavailable(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var ae *APIError
+	if errors.As(err, &ae) {
+		switch ae.Status {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	var ue *url.Error
+	return errors.As(err, &ue)
+}
+
 // Render orders template with params. callerToken is the orderer's bearer
-// token; "" uses the service's own.
+// token; "" uses the service's own. When claim-machinery-api is unavailable
+// (IsUnavailable: a 502/503/504 or no answer), Render tries once more after
+// RetryDelay: a cold first render can outlast the gateway's timeout and
+// the next one is warm (machinery-order-service#44).
 func (c *Client) Render(ctx context.Context, template string, params map[string]any, callerToken string) (string, error) {
+	out, err := c.render(ctx, template, params, callerToken)
+	if !IsUnavailable(err) || c.RetryDelay < 0 {
+		return out, err
+	}
+	delay := c.RetryDelay
+	if delay == 0 {
+		delay = time.Second
+	}
+	select {
+	case <-ctx.Done():
+		return "", err
+	case <-time.After(delay):
+	}
+	return c.render(ctx, template, params, callerToken)
+}
+
+func (c *Client) render(ctx context.Context, template string, params map[string]any, callerToken string) (string, error) {
 	body, err := json.Marshal(map[string]any{"parameters": params})
 	if err != nil {
 		return "", err

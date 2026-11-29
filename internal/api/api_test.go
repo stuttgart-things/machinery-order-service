@@ -150,6 +150,17 @@ func TestCreateWithoutAuth(t *testing.T) {
 	if rec.Code != 400 || out["fields"].(map[string]any)["size"] != "no" {
 		t.Errorf("api error: %d %v", rec.Code, out)
 	}
+	// claim-machinery-api's trouble is not the caller's (#44)
+	for _, c := range []struct {
+		upstream, want int
+	}{{503, 503}, {504, 502}, {500, 502}} {
+		s.renderer.Err = &render.APIError{Status: c.upstream, Message: "upstream connect error or disconnect/reset before headers"}
+		rec, out = s.do(t, "POST", "/api/v1/orders", "", map[string]any{"template": "t", "managementCluster": "machinery", "parameters": map[string]any{"name": "x"}})
+		if rec.Code != c.want || !strings.Contains(out["error"].(string), "upstream connect error") {
+			t.Errorf("upstream %d: %d %v", c.upstream, rec.Code, out)
+		}
+	}
+	s.renderer.Err = nil
 }
 
 func TestAuthListCancel(t *testing.T) {

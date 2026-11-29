@@ -14,6 +14,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery/machinerytest"
+	"github.com/stuttgart-things/machinery-order-service/internal/render"
 )
 
 const xrsDir = "clusters/labda/vsphere/machinery-xrs/"
@@ -102,8 +103,17 @@ func TestAdopt(t *testing.T) {
 		}
 	}
 
-	// dry run: what would be added, nothing created
+	// claim-machinery-api unavailable during the test render: 503, no
+	// hint to pass more parameters (#44)
+	s.renderer.Err = &render.APIError{Status: 503, Message: "upstream connect error or disconnect/reset before headers"}
 	rec, out := s.do(t, "POST", "/api/v1/adopt", admin, req("hand-vm.yaml", map[string]any{"template": "native-vm-labda-vsphere", "dryRun": true}))
+	if msg, _ := out["error"].(string); rec.Code != 503 || !strings.Contains(msg, "claim-machinery-api is unavailable") || strings.Contains(msg, "parameters") {
+		t.Errorf("upstream 503: %d %v", rec.Code, out)
+	}
+	s.renderer.Err = nil
+
+	// dry run: what would be added, nothing created
+	rec, out = s.do(t, "POST", "/api/v1/adopt", admin, req("hand-vm.yaml", map[string]any{"template": "native-vm-labda-vsphere", "dryRun": true}))
 	if rec.Code != 200 || len(out["added"].([]any)) != 3 || out["template"] != "native-vm-labda-vsphere" {
 		t.Fatalf("dry run: %d %v", rec.Code, out)
 	}
