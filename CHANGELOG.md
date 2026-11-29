@@ -1,3 +1,10 @@
+# [0.16.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.15.2...v0.16.0) (2026-11-29)
+
+
+### Features
+
+* **adopt:** adopted-by annotation, owner required when the file names none ([#48](https://github.com/stuttgart-things/machinery-order-service/issues/48)) ([9057465](https://github.com/stuttgart-things/machinery-order-service/commit/9057465e04e74325e7deb7e1164e95335aa79f2b))
+
 ## [0.15.2](https://github.com/stuttgart-things/machinery-order-service/compare/v0.15.1...v0.15.2) (2026-11-29)
 
 
