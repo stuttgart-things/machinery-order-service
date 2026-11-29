@@ -34,6 +34,7 @@ const (
 	OrderService_WatchOrders_FullMethodName            = "/order.v1.OrderService/WatchOrders"
 	OrderService_CancelOrder_FullMethodName            = "/order.v1.OrderService/CancelOrder"
 	OrderService_TeardownOrder_FullMethodName          = "/order.v1.OrderService/TeardownOrder"
+	OrderService_DismissOrder_FullMethodName           = "/order.v1.OrderService/DismissOrder"
 	OrderService_ListManagementClusters_FullMethodName = "/order.v1.OrderService/ListManagementClusters"
 )
 
@@ -48,7 +49,8 @@ type OrderServiceClient interface {
 	// (GET /api/v1/orders/{id}).
 	GetOrder(ctx context.Context, in *GetOrderRequest, opts ...grpc.CallOption) (*Order, error)
 	// ListOrders returns the orders the caller may see, newest first, without
-	// rendered files (GET /api/v1/orders).
+	// rendered files (GET /api/v1/orders). Dismissed orders only with
+	// filter.all or filter.phase "Dismissed".
 	ListOrders(ctx context.Context, in *ListOrdersRequest, opts ...grpc.CallOption) (*ListOrdersResponse, error)
 	// WatchOrders streams order changes (GET /api/v1/orders/watch). With
 	// order_id it follows one order and ends once it reaches one of
@@ -60,6 +62,11 @@ type OrderServiceClient interface {
 	// TeardownOrder asks to remove what a merged order built
 	// (POST /api/v1/orders/{id}/teardown).
 	TeardownOrder(ctx context.Context, in *TeardownOrderRequest, opts ...grpc.CallOption) (*Order, error)
+	// DismissOrder closes a Failed or Cancelled order of which nothing is left
+	// (POST /api/v1/orders/{id}/dismiss): phase Dismissed. FailedPrecondition
+	// lists what still exists (as BadRequest field violations), Unavailable
+	// when machinery cannot tell whether the XR is gone.
+	DismissOrder(ctx context.Context, in *DismissOrderRequest, opts ...grpc.CallOption) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
 	ListManagementClusters(ctx context.Context, in *ListManagementClustersRequest, opts ...grpc.CallOption) (*ListManagementClustersResponse, error)
@@ -142,6 +149,16 @@ func (c *orderServiceClient) TeardownOrder(ctx context.Context, in *TeardownOrde
 	return out, nil
 }
 
+func (c *orderServiceClient) DismissOrder(ctx context.Context, in *DismissOrderRequest, opts ...grpc.CallOption) (*Order, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Order)
+	err := c.cc.Invoke(ctx, OrderService_DismissOrder_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *orderServiceClient) ListManagementClusters(ctx context.Context, in *ListManagementClustersRequest, opts ...grpc.CallOption) (*ListManagementClustersResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListManagementClustersResponse)
@@ -163,7 +180,8 @@ type OrderServiceServer interface {
 	// (GET /api/v1/orders/{id}).
 	GetOrder(context.Context, *GetOrderRequest) (*Order, error)
 	// ListOrders returns the orders the caller may see, newest first, without
-	// rendered files (GET /api/v1/orders).
+	// rendered files (GET /api/v1/orders). Dismissed orders only with
+	// filter.all or filter.phase "Dismissed".
 	ListOrders(context.Context, *ListOrdersRequest) (*ListOrdersResponse, error)
 	// WatchOrders streams order changes (GET /api/v1/orders/watch). With
 	// order_id it follows one order and ends once it reaches one of
@@ -175,6 +193,11 @@ type OrderServiceServer interface {
 	// TeardownOrder asks to remove what a merged order built
 	// (POST /api/v1/orders/{id}/teardown).
 	TeardownOrder(context.Context, *TeardownOrderRequest) (*Order, error)
+	// DismissOrder closes a Failed or Cancelled order of which nothing is left
+	// (POST /api/v1/orders/{id}/dismiss): phase Dismissed. FailedPrecondition
+	// lists what still exists (as BadRequest field violations), Unavailable
+	// when machinery cannot tell whether the XR is gone.
+	DismissOrder(context.Context, *DismissOrderRequest) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
 	ListManagementClusters(context.Context, *ListManagementClustersRequest) (*ListManagementClustersResponse, error)
@@ -205,6 +228,9 @@ func (UnimplementedOrderServiceServer) CancelOrder(context.Context, *CancelOrder
 }
 func (UnimplementedOrderServiceServer) TeardownOrder(context.Context, *TeardownOrderRequest) (*Order, error) {
 	return nil, status.Error(codes.Unimplemented, "method TeardownOrder not implemented")
+}
+func (UnimplementedOrderServiceServer) DismissOrder(context.Context, *DismissOrderRequest) (*Order, error) {
+	return nil, status.Error(codes.Unimplemented, "method DismissOrder not implemented")
 }
 func (UnimplementedOrderServiceServer) ListManagementClusters(context.Context, *ListManagementClustersRequest) (*ListManagementClustersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListManagementClusters not implemented")
@@ -331,6 +357,24 @@ func _OrderService_TeardownOrder_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrderService_DismissOrder_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DismissOrderRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).DismissOrder(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_DismissOrder_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).DismissOrder(ctx, req.(*DismissOrderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _OrderService_ListManagementClusters_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListManagementClustersRequest)
 	if err := dec(in); err != nil {
@@ -375,6 +419,10 @@ var OrderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TeardownOrder",
 			Handler:    _OrderService_TeardownOrder_Handler,
+		},
+		{
+			MethodName: "DismissOrder",
+			Handler:    _OrderService_DismissOrder_Handler,
 		},
 		{
 			MethodName: "ListManagementClusters",

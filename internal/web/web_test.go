@@ -21,6 +21,8 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/api"
 	"github.com/stuttgart-things/machinery-order-service/internal/auth"
 	"github.com/stuttgart-things/machinery-order-service/internal/auth/authtest"
+	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
+	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
 	"github.com/stuttgart-things/machinery-order-service/internal/web"
 )
 
@@ -43,11 +45,20 @@ func order(name, user string, phase v1alpha1.Phase) *v1alpha1.Order {
 
 func handler(t *testing.T, a *auth.Authenticator, objs ...client.Object) (http.Handler, client.Client) {
 	t.Helper()
+	return handlerWithGit(t, a, nil, objs...)
+}
+
+// handlerWithGit is handler with repository access (dismiss).
+func handlerWithGit(t *testing.T, a *auth.Authenticator, git api.Git, objs ...client.Object) (http.Handler, client.Client) {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.Order{}).WithObjects(objs...).Build()
 	srv := &api.Server{Client: c, Namespace: "orders", Hub: api.NewHub(), BasePath: "/orders", Auth: a}
+	if git != nil {
+		srv.Git = git
+	}
 	srv.Extra = (&web.UI{API: srv, BasePath: "/orders"}).Register
 	return srv.Handler(), c
 }
@@ -351,5 +362,65 @@ func TestDetailShowsExpiry(t *testing.T) {
 	code, body := get(t, h, "/orders/ui/orders/ord-x", nil)
 	if code != 200 || !strings.Contains(body, "<code>persona-test-vms</code>") || !strings.Contains(body, "2026-11-24 13:00:00 UTC") {
 		t.Errorf("%d\n%s", code, body)
+	}
+}
+
+func TestDismissButton(t *testing.T) {
+	phases := []v1alpha1.Phase{
+		v1alpha1.PhaseOrdered, v1alpha1.PhasePlaced, v1alpha1.PhasePROpen, v1alpha1.PhaseMerged,
+		v1alpha1.PhaseApplied, v1alpha1.PhaseRecovered, v1alpha1.PhaseBuilding, v1alpha1.PhaseReady,
+		v1alpha1.PhaseTeardownPROpen, v1alpha1.PhaseTearingDown, v1alpha1.PhaseDeleted,
+		v1alpha1.PhaseCancelled, v1alpha1.PhaseFailed, v1alpha1.PhaseDismissed,
+	}
+	var objs []client.Object
+	for _, p := range phases {
+		objs = append(objs, order("ord-"+strings.ToLower(string(p)), "user:default/sthings", p))
+	}
+	fakeGit := githubfake.New("stuttgart-things", "stuttgart-things", map[string]string{"clusters/x/demo.yaml": "kind: NativeVsphereVM\n"})
+	t.Cleanup(fakeGit.Close)
+	gh, err := delivery.New(fakeGit.URL, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs = append(objs, &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "machinery"}})
+	noGit, _ := handler(t, nil, objs...)
+	if _, body := get(t, noGit, "/orders/ui/orders/ord-failed", nil); strings.Contains(body, "/dismiss") {
+		t.Error("dismiss offered without repository access")
+	}
+	h, _ := handlerWithGit(t, nil, gh, objs...)
+	for _, p := range phases {
+		id := "ord-" + strings.ToLower(string(p))
+		code, body := get(t, h, "/orders/ui/orders/"+id, nil)
+		if code != 200 {
+			t.Fatalf("%s: %d", p, code)
+		}
+		shown := strings.Contains(body, `hx-post="ui/orders/`+id+`/dismiss"`)
+		if want := p == v1alpha1.PhaseFailed || p == v1alpha1.PhaseCancelled; shown != want {
+			t.Errorf("%s: dismiss button shown %v, want %v", p, shown, want)
+		}
+		if m := absolute.FindString(strings.Replace(body, `<base href="/orders/">`, "", 1)); m != "" {
+			t.Errorf("%s: absolute URL %q", p, m)
+		}
+	}
+	if _, body := get(t, h, "/orders/ui/orders/ord-dismissed", nil); !strings.Contains(body, `<span class="pill muted">Dismissed</span>`) {
+		t.Error("Dismissed has no neutral badge")
+	}
+
+	// The lists leave Dismissed out.
+	for _, path := range []string{"/orders/ui/", "/orders/ui/?scope=all", "/orders/ui/rows"} {
+		_, body := get(t, h, path, nil)
+		if strings.Contains(body, "ord-dismissed") || !strings.Contains(body, "ord-failed") {
+			t.Errorf("%s shows Dismissed or hides Failed", path)
+		}
+	}
+
+	// A refusal shows its reason (here: the order's file is on the base
+	// branch, without an order-id).
+	req := httptest.NewRequest("POST", "/orders/ui/orders/ord-failed/dismiss", strings.NewReader(url.Values{"reason": {"gone"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `<p class="error">dismiss refused, still there: file clusters/x/demo.yaml on main</p>`) {
+		t.Errorf("refusal: %d %s", rec.Code, rec.Body)
 	}
 }

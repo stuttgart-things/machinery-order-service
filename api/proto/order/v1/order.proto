@@ -23,7 +23,8 @@ service OrderService {
   // (GET /api/v1/orders/{id}).
   rpc GetOrder(GetOrderRequest) returns (Order);
   // ListOrders returns the orders the caller may see, newest first, without
-  // rendered files (GET /api/v1/orders).
+  // rendered files (GET /api/v1/orders). Dismissed orders only with
+  // filter.all or filter.phase "Dismissed".
   rpc ListOrders(ListOrdersRequest) returns (ListOrdersResponse);
   // WatchOrders streams order changes (GET /api/v1/orders/watch). With
   // order_id it follows one order and ends once it reaches one of
@@ -35,6 +36,11 @@ service OrderService {
   // TeardownOrder asks to remove what a merged order built
   // (POST /api/v1/orders/{id}/teardown).
   rpc TeardownOrder(TeardownOrderRequest) returns (Order);
+  // DismissOrder closes a Failed or Cancelled order of which nothing is left
+  // (POST /api/v1/orders/{id}/dismiss): phase Dismissed. FailedPrecondition
+  // lists what still exists (as BadRequest field violations), Unavailable
+  // when machinery cannot tell whether the XR is gone.
+  rpc DismissOrder(DismissOrderRequest) returns (Order);
   // ListManagementClusters lists where orders can go
   // (GET /api/v1/management-clusters).
   rpc ListManagementClusters(ListManagementClustersRequest) returns (ListManagementClustersResponse);
@@ -60,6 +66,9 @@ message OrderFilter {
   bool mine = 1;
   string phase = 2;
   string cluster = 3;
+  // all keeps Dismissed orders in a list (and in a watch's initial
+  // orders); without it they show only with phase "Dismissed".
+  bool all = 4;
 }
 
 message ListOrdersRequest {
@@ -82,7 +91,7 @@ message WatchOrdersRequest {
   // replayed.
   string resource_version = 4;
   // until_phases end a watch on order_id once the order reaches one of them
-  // (e.g. PROpen). Cancelled and Failed always end it. An order that is
+  // (e.g. PROpen). Cancelled, Failed and Dismissed always end it. An order that is
   // there already is sent once and the watch ends.
   repeated string until_phases = 5;
 }
@@ -107,6 +116,15 @@ message TeardownOrderRequest {
   // the orderer and when a rule allows teardowns.
   bool auto_merge = 3;
   string resource_version = 4;
+}
+
+message DismissOrderRequest {
+  string id = 1;
+  // resource_version, when set, must still be the order's (Aborted
+  // otherwise).
+  string resource_version = 2;
+  // reason is kept in the history entry (at most 500 characters).
+  string reason = 3;
 }
 
 message ListManagementClustersRequest {}
