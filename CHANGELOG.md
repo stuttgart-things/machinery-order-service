@@ -1,3 +1,10 @@
+## [0.15.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.15.0...v0.15.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **machinery:** follow cluster-scoped XRs whose file has a leftover namespace ([#45](https://github.com/stuttgart-things/machinery-order-service/issues/45)) ([#46](https://github.com/stuttgart-things/machinery-order-service/issues/46)) ([c289ebc](https://github.com/stuttgart-things/machinery-order-service/commit/c289ebced9402bf8fef9ceddf8f4afb3d076c624))
+
 # [0.15.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.14.0...v0.15.0) (2026-11-28)
 
 
