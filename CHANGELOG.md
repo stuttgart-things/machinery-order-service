@@ -1,3 +1,10 @@
+# [0.17.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.16.0...v0.17.0) (2026-11-29)
+
+
+### Features
+
+* **api:** dismiss Failed/Cancelled orders without leftovers ([#49](https://github.com/stuttgart-things/machinery-order-service/issues/49)) ([#53](https://github.com/stuttgart-things/machinery-order-service/issues/53)) ([897358c](https://github.com/stuttgart-things/machinery-order-service/commit/897358c8e1c085a86f62224eda240ea76d0ca12a)), closes [#20](https://github.com/stuttgart-things/machinery-order-service/issues/20)
+
 # [0.16.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.15.2...v0.16.0) (2026-11-29)
 
 
