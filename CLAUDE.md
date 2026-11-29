@@ -63,8 +63,10 @@ API (`apiRunnable`, every replica).
 - `internal/api` - REST + SSE (`Hub`, fed by the Order informer). `Create`,
   `List`, `Get`, `Cancel`, `Teardown`, `Dismiss`, `Stream` are shared with the
   UI. `Dismiss` (`dismiss.go`) closes a Failed/Cancelled order as `Dismissed`
-  after checking itself that nothing is left (files on the base branch, own
-  branches, open PRs, XR via machinery); lists hide `Dismissed`
+  after checking itself that nothing of this order is left (files on the base
+  branch by order-id annotation, own branches by `Order-Id:` trailer, open
+  PRs, any XR machinery finds until machinery#116 brings labels);
+  lists hide `Dismissed`
   (`Filter.Listed`) unless `phase=Dismissed`/`all=true`, the watch does not.
 - `internal/grpcapi` - gRPC API (`api/proto/order/v1`, generated code next to
   the .proto, `GRPC_PORT` 9090) on top of `internal/api`'s `Server`

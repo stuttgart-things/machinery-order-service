@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/layout"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
 )
@@ -29,9 +30,12 @@ type DismissRequest struct {
 
 // Dismiss closes a Failed or Cancelled order of which nothing is left: phase
 // Dismissed, final, the CR and its history stay; the default lists leave it
-// out. The service checks itself that nothing is left: no file of the order
-// on the base branch, none of its own branches, no open pull request of
-// them, no XR as machinery sees it. Whatever still exists is listed in a
+// out. The service checks itself that nothing of THIS order is left (a
+// later order of the same name does not block): no file of the order on
+// the base branch, none of its own branches, no open pull request of them,
+// no XR as machinery sees it (ownFile and the branch check say what counts
+// as the order's; any XR found counts until machinery reports labels,
+// stuttgart-things/machinery#116). Whatever still exists is listed in a
 // 409 (ErrorResponse.Fields: file:<path>, branch:<name>,
 // pullRequest:<number>, xr:<kind>/[<namespace>/]<name>). When machinery
 // cannot answer, the XR is not known to be gone: 503, nothing changes.
@@ -190,11 +194,11 @@ func (s *Server) leftovers(ctx context.Context, o *v1alpha1.Order) (left map[str
 
 	// a. the order's files on the base branch
 	for _, p := range orderFiles(o) {
-		_, ok, err := s.Git.File(ctx, repo, base, p)
+		content, ok, err := s.Git.File(ctx, repo, base, p)
 		if err != nil {
 			return left, http.StatusBadGateway, fmt.Sprintf("cannot check %s on %s: %v", p, base, err)
 		}
-		if ok {
+		if ok && ownFile(content, o.Name) {
 			left["file:"+p] = fmt.Sprintf("file %s on %s", p, base)
 		}
 	}
@@ -220,19 +224,28 @@ func (s *Server) leftovers(ctx context.Context, o *v1alpha1.Order) (left map[str
 			numbers = append(numbers, d.PullRequest.Number)
 		}
 	}
-	names := make([]string, 0, len(branches))
+	// Only a branch whose head commit carries this order's Order-Id trailer
+	// is its own (as delivery.Open recognises it, #20); one without a
+	// trailer, or whose head cannot be read, counts to be safe; one with
+	// another order's trailer does not.
+	var names []string
 	for _, b := range branches {
-		names = append(names, b.name)
-		ok, err := s.Git.BranchExists(ctx, b.repository, b.name)
-		if err != nil {
+		exists, id, err := s.Git.BranchOrderID(ctx, b.repository, b.name)
+		switch {
+		case !exists && err != nil:
 			return left, http.StatusBadGateway, fmt.Sprintf("cannot check branch %s: %v", b.name, err)
-		}
-		if ok {
+		case !exists, id != "" && id != o.Name:
+			continue
+		case err != nil:
+			left["branch:"+b.name] = fmt.Sprintf("branch %s (its head commit cannot be read: %v)", b.name, err)
+		default:
 			left["branch:"+b.name] = "branch " + b.name
 		}
+		names = append(names, b.name)
 	}
 
-	// c. open pull requests of those branches, or with the recorded numbers
+	// c. open pull requests of the order's own branches, or with the numbers
+	// it recorded
 	if len(names) > 0 || len(numbers) > 0 {
 		prs, err := s.Git.OpenPulls(ctx, repo, base)
 		if err != nil {
@@ -269,11 +282,35 @@ func (s *Server) leftovers(ctx context.Context, o *v1alpha1.Order) (left map[str
 		if err != nil {
 			return left, http.StatusServiceUnavailable, fmt.Sprintf("cannot verify the XR %s is gone: %v", xr, err)
 		}
+		// Any XR machinery finds counts: machinery does not report an
+		// object's labels over gRPC yet, so the XR's order-id label cannot
+		// be compared. That check follows with stuttgart-things/machinery#116.
 		if res.Found {
 			left["xr:"+xr] = "XR " + xr + " on " + mc.Name
 		}
 	}
 	return left, 0, ""
+}
+
+// ownFile reports whether a file on the base branch counts as the order's:
+// a document of it carries the order-id annotation id. A file without any
+// order-id, or one that cannot be parsed, counts too (safe side); a file
+// with only other orders' ids does not (a later order of the same name).
+func ownFile(content, id string) bool {
+	docs, err := layout.SplitDocuments(content)
+	if err != nil {
+		return true
+	}
+	foreign := false
+	for _, d := range docs {
+		switch v := d.Annotations[v1alpha1.OrderIDKey]; {
+		case v == id:
+			return true
+		case v != "":
+			foreign = true
+		}
+	}
+	return !foreign
 }
 
 // teardownDelivery is the delivery of o's teardown, nil when it has none.

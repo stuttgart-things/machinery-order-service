@@ -72,11 +72,13 @@ type Server struct {
 }
 
 // Git is what the API reads from the repository: recovery.Git for recover
-// and adopt, BranchExists for dismiss. *delivery.GitHub implements it.
+// and adopt, BranchOrderID for dismiss. *delivery.GitHub implements it.
 type Git interface {
 	recovery.Git
-	// BranchExists reports whether branch exists in repository.
-	BranchExists(ctx context.Context, repository, branch string) (bool, error)
+	// BranchOrderID reports whether branch exists in repository and the
+	// Order-Id trailer of its head commit ("" when none). exists with an
+	// error: the head commit could not be read.
+	BranchOrderID(ctx context.Context, repository, branch string) (exists bool, orderID string, err error)
 }
 
 // CreateRequest is the body of POST /api/v1/orders.

@@ -317,6 +317,48 @@ func TestDismissLeftovers(t *testing.T) {
 		}
 	})
 
+	t.Run("file of another order or without order-id", func(t *testing.T) {
+		e.put(t, "ord-same", v1alpha1.PhaseFailed, nil)
+		p := ordersDir + "ord-same.yaml"
+		doc := func(id string) string {
+			return "---\napiVersion: v1\nkind: NativeVsphereVM\nmetadata:\n  name: vm\n  annotations:\n    stuttgart-things.com/order-id: " + id + "\n"
+		}
+		foreign := doc("ord-later")
+		e.git.Commit("main", "a later order of the same name", map[string]*string{p: &foreign})
+		if code, out := e.dismiss(t, "ord-same", alice, nil); code != 200 {
+			t.Fatalf("another order's file blocks: %d %v", code, out)
+		}
+		e.put(t, "ord-same2", v1alpha1.PhaseFailed, func(o *v1alpha1.Order) { o.Status.Files = []string{p} })
+		for name, c := range map[string]string{
+			"own document among others": doc("ord-later") + doc("ord-same2"),
+			"unparsable":                "metadata: [unclosed\n",
+			"no order-id":               content,
+		} {
+			e.git.Commit("main", name, map[string]*string{p: &c})
+			if code, out := e.dismiss(t, "ord-same2", alice, nil); code != 409 || fieldsOf(out)["file:"+p] == nil {
+				t.Errorf("%s: %d %v", name, code, out)
+			}
+		}
+		e.git.Commit("main", "gone", map[string]*string{p: nil})
+	})
+
+	t.Run("recorded branch taken over by another order", func(t *testing.T) {
+		// The order's branch name, reused by a later order (#20): its head
+		// carries the other order's trailer, so neither it nor its PR blocks.
+		e.put(t, "ord-reused", v1alpha1.PhaseCancelled, delivered("ord-reused"))
+		e.git.Commit("vm-ord-reused", "feat: VM\n\nOrder-Id: ord-later\n", map[string]*string{ordersDir + "later.yaml": &content})
+		e.git.OpenPR("vm-ord-reused", "main", "feat: VM")
+		if code, out := e.dismiss(t, "ord-reused", alice, nil); code != 200 {
+			t.Fatalf("another order's branch blocks: %d %v", code, out)
+		}
+		// Without any trailer it counts.
+		e.put(t, "ord-notrailer", v1alpha1.PhaseCancelled, delivered("ord-notrailer"))
+		e.git.Commit("vm-ord-notrailer", "a commit by hand", map[string]*string{ordersDir + "x.yaml": &content})
+		if code, out := e.dismiss(t, "ord-notrailer", alice, nil); code != 409 || fieldsOf(out)["branch:vm-ord-notrailer"] == nil {
+			t.Errorf("branch without a trailer: %d %v", code, out)
+		}
+	})
+
 	t.Run("XR", func(t *testing.T) {
 		xr := func(o *v1alpha1.Order) {
 			o.Status.XRRef = &v1alpha1.ObjectRef{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeVsphereVM", Name: "vm-xr", Namespace: "default"}

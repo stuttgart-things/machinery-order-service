@@ -56,14 +56,24 @@ func (g *GitHub) File(ctx context.Context, repository, ref, p string) (string, b
 	return content, ok, err
 }
 
-// BranchExists reports whether branch exists (git refs API).
-func (g *GitHub) BranchExists(ctx context.Context, repository, branch string) (bool, error) {
+// BranchOrderID reports whether branch exists and the order ID of its head
+// commit's Order-Id trailer ("" when it has none), the way Open recognises
+// its own branch (#20). When the branch exists but its head commit cannot
+// be read, exists is true and err says why.
+func (g *GitHub) BranchOrderID(ctx context.Context, repository, branch string) (exists bool, orderID string, err error) {
 	owner, repo, err := split(repository)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	head, err := g.branchHead(ctx, owner, repo, branch)
-	return head != "", err
+	if err != nil || head == "" {
+		return false, "", err
+	}
+	c, _, err := g.Client.Git.GetCommit(ctx, owner, repo, head)
+	if err != nil {
+		return true, "", fmt.Errorf("reading commit %s: %w", head, err)
+	}
+	return true, TrailerOf(c.GetMessage()), nil
 }
 
 // Origin is the commit that brought an order to the base branch.
