@@ -12,6 +12,7 @@ package recovery
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
@@ -22,6 +23,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
@@ -60,9 +62,15 @@ type Candidate struct {
 	Namespace string `json:"namespace,omitempty"`
 	// Scope is the live XR's scope as machinery sees it (Cluster or
 	// Namespaced), empty when unknown (not live, no machinery).
-	Scope       string   `json:"scope,omitempty"`
-	Template    string   `json:"template"`
-	RequestedBy string   `json:"requestedBy,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	Template    string `json:"template"`
+	RequestedBy string `json:"requestedBy,omitempty"`
+	// Owner is the file's stuttgart-things.com/owner; it goes into the
+	// Order's parameters, which visibility reads.
+	Owner string `json:"owner,omitempty"`
+	// AdoptedBy is the file's stuttgart-things.com/adopted-by (an adopted
+	// order); the orderer when the file names no requested-by.
+	AdoptedBy   string   `json:"adoptedBy,omitempty"`
 	Files       []string `json:"files"`
 	CommitSHA   string   `json:"commitSHA,omitempty"`
 	PullRequest string   `json:"pullRequest,omitempty"`
@@ -157,6 +165,7 @@ func Run(ctx context.Context, c client.Client, git Git, mcl machinery.Client, mc
 			}
 			cand := Candidate{OrderID: id, Path: f.Path, Kind: d.Kind, Name: d.Name, Namespace: d.Namespace,
 				Template: d.Annotations[v1alpha1.TemplateKey], RequestedBy: d.Annotations[v1alpha1.RequestedByKey]}
+			cand.who(d.Annotations)
 			if cand.Template == "" {
 				cand.Template = TemplateUnknown + d.Kind
 			}
@@ -356,6 +365,7 @@ func fromPR(ctx context.Context, git Git, mc *v1alpha1.ManagementCluster, repo s
 				}
 				cand = &Candidate{OrderID: pr.OrderID, Path: f.Path, Kind: d.Kind, Name: d.Name, Namespace: d.Namespace,
 					Template: d.Annotations[v1alpha1.TemplateKey], RequestedBy: d.Annotations[v1alpha1.RequestedByKey]}
+				cand.who(d.Annotations)
 				if cand.Template == "" {
 					cand.Template = TemplateUnknown + d.Kind
 				}
@@ -395,7 +405,23 @@ func fromPR(ctx context.Context, git Git, mc *v1alpha1.ManagementCluster, repo s
 	return cand, nil
 }
 
+// who takes the orderer, owner and adopter from the XR document's
+// annotations: requested-by, else adopted-by (an adopted order).
+func (c *Candidate) who(ann map[string]string) {
+	c.RequestedBy = ann[v1alpha1.RequestedByKey]
+	c.Owner = ann[v1alpha1.OwnerKey]
+	c.AdoptedBy = ann[v1alpha1.AdoptedByKey]
+	if c.RequestedBy == "" {
+		c.RequestedBy = c.AdoptedBy
+	}
+}
+
 func newOrder(cand *Candidate, mc *v1alpha1.ManagementCluster, namespace string, rd *v1alpha1.Rendered, from *v1alpha1.RecoveredFrom) *v1alpha1.Order {
+	if cand.Owner != "" && rd.Parameters == nil {
+		// the owner as a parameter: visibility reads it there
+		raw, _ := json.Marshal(map[string]any{"owner": cand.Owner})
+		rd.Parameters = &runtime.RawExtension{Raw: raw}
+	}
 	o := &v1alpha1.Order{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: cand.OrderID, Namespace: namespace,

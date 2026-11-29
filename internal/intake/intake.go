@@ -443,8 +443,8 @@ func TeardownConventionFor(o *v1alpha1.Order, files []string) Convention {
 
 // AdoptConventionFor is the pull request that hands a hand-written XR to
 // the order (docs/adr/0004-recover-adopt.md): branch adopt/<xr>, the file
-// with only the order-id label and annotation and the template annotation
-// added.
+// with only the order-id label and annotation, the template, adopted-by
+// and (if missing) owner annotations added.
 func AdoptConventionFor(o *v1alpha1.Order, xr *v1alpha1.ObjectRef) Convention {
 	a := o.Spec.Adopted
 	var b strings.Builder

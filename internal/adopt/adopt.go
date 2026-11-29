@@ -1,7 +1,8 @@
 // Package adopt hands a hand-written XR to machinery-order-service as an
 // order (#4823, docs/adr/0004-recover-adopt.md). The pull request adds the
-// order-id label and annotation and the template annotation to the XR's
-// file, nothing else; once it is merged the order follows the XR like any
+// order-id label and annotation, the template annotation, adopted-by (the
+// caller) and, when the file names none, owner to the XR's file, nothing
+// else; once it is merged the order follows the XR like any
 // order, and it can be torn down through the service.
 //
 // Refused: a cluster without spec.adoptKinds (adopt off) or a kind not in
@@ -18,6 +19,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +35,9 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
 	"github.com/stuttgart-things/machinery-order-service/internal/yamledit"
 )
+
+// ownerRef is what an owner looks like: a Backstage user or group ref.
+var ownerRef = regexp.MustCompile(`^(user|group):[a-z0-9]([a-z0-9-]*[a-z0-9])?/[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)
 
 // TemplateUnknown prefixes spec.template when the request names none: the
 // origin stays visible (recovered:<Kind> is recovery's).
@@ -50,8 +55,13 @@ type Request struct {
 	// Parameters are added to the test render (required template
 	// parameters other than name).
 	Parameters map[string]any `json:"parameters,omitempty"`
-	Reason     string         `json:"reason,omitempty"`
-	DryRun     bool           `json:"dryRun,omitempty"`
+	// Owner (user:… or group:…) is required when the file names none
+	// (stuttgart-things.com/owner): without one only admins and the
+	// adopter see the order. A file's own owner is kept; another one here
+	// is refused (adopt only adds lines).
+	Owner  string `json:"owner,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	DryRun bool   `json:"dryRun,omitempty"`
 }
 
 // Result is what adopt did (dry run: would do).
@@ -64,10 +74,12 @@ type Result struct {
 	// Scope is the live XR's scope as machinery sees it (Cluster or
 	// Namespaced), empty when unknown. A cluster-scoped XR is followed
 	// without a namespace, whatever its file says; the file stays as it is.
-	Scope    string   `json:"scope,omitempty"`
-	Template string   `json:"template"`
-	Added    []string `json:"added"`
-	DryRun   bool     `json:"dryRun"`
+	Scope    string `json:"scope,omitempty"`
+	Template string `json:"template"`
+	// Owner is the order's owner: the file's, or the request's.
+	Owner  string   `json:"owner"`
+	Added  []string `json:"added"`
+	DryRun bool     `json:"dryRun"`
 
 	Order *v1alpha1.Order `json:"-"`
 }
@@ -98,6 +110,9 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 	}
 	if len(req.Reason) > 500 {
 		return nil, refuse(400, "reason: at most 500 characters")
+	}
+	if req.Owner != "" && !ownerRef.MatchString(req.Owner) {
+		return nil, refuse(400, "owner %q: want user:<namespace>/<name> or group:<namespace>/<name>", req.Owner)
 	}
 	if dir := strings.TrimRight(mc.Spec.GitOps.OrdersPath, "/"); dir != "" && path.Dir(req.Path) == dir {
 		return nil, refuse(400, "%s is in the orders directory: those are orders already (POST /api/v1/recover)", req.Path)
@@ -168,6 +183,19 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 		}
 	}
 
+	// the owner: the file's, or the request's when the file names none
+	fileOwner := xr.Annotations[v1alpha1.OwnerKey]
+	owner := fileOwner
+	switch {
+	case fileOwner == "" && req.Owner == "":
+		return nil, refuse(400, "%s names no owner (%s): pass owner (group:default/<team> or user:default/<name>), "+
+			"otherwise only admins see the order", req.Path, v1alpha1.OwnerKey)
+	case fileOwner == "":
+		owner = req.Owner
+	case req.Owner != "" && req.Owner != fileOwner:
+		return nil, refuse(409, "%s names owner %s already; adopt only adds lines (leave owner out or change the file first)", req.Path, fileOwner)
+	}
+
 	template := req.Template
 	if template == "" {
 		template = TemplateUnknown + xr.Kind
@@ -186,11 +214,18 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 	id := intake.NewOrderID()
 	doc := xr.Content
 	var added []string
-	for _, e := range []struct{ field, key, value string }{
+	edits := []struct{ field, key, value string }{
 		{"labels", v1alpha1.OrderIDKey, id},
 		{"annotations", v1alpha1.OrderIDKey, id},
 		{"annotations", v1alpha1.TemplateKey, template},
-	} {
+	}
+	if by != "" {
+		edits = append(edits, struct{ field, key, value string }{"annotations", v1alpha1.AdoptedByKey, by})
+	}
+	if fileOwner == "" {
+		edits = append(edits, struct{ field, key, value string }{"annotations", v1alpha1.OwnerKey, owner})
+	}
+	for _, e := range edits {
 		out, changed, err := yamledit.SetMetadata(doc, e.field, e.key, e.value)
 		if err != nil {
 			return nil, refuse(400, "%s: %v", req.Path, err)
@@ -201,6 +236,10 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 		doc = out
 	}
 	edited := replaceDocument(content, docs, idx, doc)
+	ownerParams, err := intake.Encode(map[string]any{"owner": owner})
+	if err != nil {
+		return nil, err
+	}
 
 	sum := sha256.Sum256([]byte(content))
 	now := metav1.Now()
@@ -216,6 +255,8 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 			Placement:   v1alpha1.Placement{ManagementCluster: mc.Name},
 			Delivery:    v1alpha1.DeliveryPullRequest,
 			Rendered: &v1alpha1.Rendered{
+				// the owner as a parameter: visibility reads it there
+				Parameters: ownerParams,
 				Files:      []v1alpha1.RenderedFile{{Path: req.Path, Content: edited}},
 				RenderedAt: metav1.NewTime(time.Now().UTC().Truncate(time.Second)),
 			},
@@ -226,7 +267,7 @@ func Plan(ctx context.Context, c client.Client, git recovery.Git, r intake.Rende
 		o.Annotations = map[string]string{v1alpha1.RequestedByKey: by}
 	}
 	return &Result{OrderID: id, Path: req.Path, Kind: xr.Kind, Name: xr.Name, Namespace: xrNamespace, Scope: scope,
-		Template: template, Added: added, DryRun: req.DryRun, Order: o}, nil
+		Template: template, Owner: owner, Added: added, DryRun: req.DryRun, Order: o}, nil
 }
 
 // replaceDocument puts doc in place of document idx of content, leaving the

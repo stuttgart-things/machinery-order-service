@@ -10,6 +10,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/api"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
@@ -46,9 +47,10 @@ func TestAdopt(t *testing.T) {
 	vm, bucket, excluded := handXR("NativeVsphereVM", "hand-vm"), handXR("MinioBucket", "data"), handXR("NativeVsphereVM", "keep-out")
 	owned := strings.Replace(handXR("NativeVsphereVM", "owned"), "  annotations:\n", "  annotations:\n    stuttgart-things.com/order-id: ord-0000000000cc\n", 1)
 	stack := strings.Replace(handXR("ClusterStack", "stack"), "resources.stuttgart-things.com", "config.stuttgart-things.com", 1)
+	ownedBy := strings.Replace(handXR("NativeVsphereVM", "owned-by"), "  annotations:\n", "  annotations:\n    stuttgart-things.com/owner: group:default/web\n", 1)
 	git := githubfake.New("stuttgart-things", "stuttgart-things", map[string]string{
 		xrsDir + "hand-vm.yaml": vm, xrsDir + "data.yaml": bucket, xrsDir + "keep-out.yaml": excluded, xrsDir + "owned.yaml": owned,
-		xrsDir + "stack.yaml": stack,
+		xrsDir + "stack.yaml": stack, xrsDir + "owned-by.yaml": ownedBy,
 	})
 	t.Cleanup(git.Close)
 	gh, err := delivery.New(git.URL, http.DefaultClient)
@@ -74,7 +76,7 @@ func TestAdopt(t *testing.T) {
 	}
 
 	req := func(path string, extra map[string]any) map[string]any {
-		b := map[string]any{"managementCluster": "machinery", "path": xrsDir + path}
+		b := map[string]any{"managementCluster": "machinery", "path": xrsDir + path, "owner": "group:default/platform-team"}
 		for k, v := range extra {
 			b[k] = v
 		}
@@ -95,7 +97,10 @@ func TestAdopt(t *testing.T) {
 		"orders dir":     {admin, map[string]any{"managementCluster": "machinery", "path": "clusters/labda/vsphere/machinery-orders-xrs/x.yaml"}, 400, "orders directory"},
 		"missing":        {admin, req("nope.yaml", nil), 400, "not on main"},
 		"kind mismatch":  {admin, req("data.yaml", map[string]any{"template": "native-vm-labda-vsphere"}), 400, "renders NativeVsphereVM"},
-		"unknown fields": {admin, req("hand-vm.yaml", map[string]any{"owner": "x"}), 400, "unknown field"},
+		"unknown fields": {admin, req("hand-vm.yaml", map[string]any{"size": "x"}), 400, "unknown field"},
+		"owner missing":  {admin, map[string]any{"managementCluster": "machinery", "path": xrsDir + "hand-vm.yaml"}, 400, "names no owner"},
+		"owner invalid":  {admin, req("hand-vm.yaml", map[string]any{"owner": "platform-team"}), 400, `owner \"platform-team\": want user:`},
+		"other owner":    {admin, req("owned-by.yaml", map[string]any{"owner": "group:default/other"}), 409, "names owner group:default/web already"},
 	} {
 		rec, out := s.do(t, "POST", "/api/v1/adopt", c.token, c.body)
 		if rec.Code != c.want || !strings.Contains(rec.Body.String(), c.msg) {
@@ -114,7 +119,7 @@ func TestAdopt(t *testing.T) {
 
 	// dry run: what would be added, nothing created
 	rec, out = s.do(t, "POST", "/api/v1/adopt", admin, req("hand-vm.yaml", map[string]any{"template": "native-vm-labda-vsphere", "dryRun": true}))
-	if rec.Code != 200 || len(out["added"].([]any)) != 3 || out["template"] != "native-vm-labda-vsphere" {
+	if rec.Code != 200 || len(out["added"].([]any)) != 5 || out["template"] != "native-vm-labda-vsphere" || out["owner"] != "group:default/platform-team" {
 		t.Fatalf("dry run: %d %v", rec.Code, out)
 	}
 	var list v1alpha1.OrderList
@@ -170,9 +175,25 @@ func TestAdopt(t *testing.T) {
 		}
 		i++
 	}
-	want := []string{"  labels:", "    stuttgart-things.com/order-id: " + id, "    stuttgart-things.com/template: adopted:NativeVsphereVM", "    stuttgart-things.com/order-id: " + id}
+	want := []string{"  labels:", "    stuttgart-things.com/order-id: " + id, "    stuttgart-things.com/owner: group:default/platform-team",
+		"    stuttgart-things.com/adopted-by: user:default/root", "    stuttgart-things.com/template: adopted:NativeVsphereVM", "    stuttgart-things.com/order-id: " + id}
 	if strings.Join(added, "\n") != strings.Join(want, "\n") || i != len(got) {
 		t.Fatalf("added %q, file:\n%s", added, o.Spec.Rendered.Files[0].Content)
+	}
+
+	if api.Owner(o) != "group:default/platform-team" {
+		t.Errorf("owner of the order: %q", api.Owner(o))
+	}
+
+	// A file that names its owner: kept, no owner line added; the same
+	// owner in the request is fine.
+	rec, out = s.do(t, "POST", "/api/v1/adopt", admin, req("owned-by.yaml", map[string]any{"owner": nil, "dryRun": true}))
+	if rec.Code != 200 || out["owner"] != "group:default/web" || len(out["added"].([]any)) != 4 {
+		t.Errorf("file with owner: %d %v", rec.Code, out)
+	}
+	rec, out = s.do(t, "POST", "/api/v1/adopt", admin, req("owned-by.yaml", map[string]any{"owner": "group:default/web", "dryRun": true}))
+	if rec.Code != 200 || out["owner"] != "group:default/web" {
+		t.Errorf("file with the same owner: %d %v", rec.Code, out)
 	}
 
 	// The same file again: refused while that order adopts it.

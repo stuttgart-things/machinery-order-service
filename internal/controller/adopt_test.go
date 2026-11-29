@@ -39,7 +39,7 @@ func TestAdoptLifecycle(t *testing.T) {
 	if err := e.c.Update(ctx, mc); err != nil {
 		t.Fatal(err)
 	}
-	res, err := adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "hand.yaml"}, "user:default/root", "")
+	res, err := adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "hand.yaml", Owner: "group:default/platform-team"}, "user:default/root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,9 @@ func TestAdoptLifecycle(t *testing.T) {
 		t.Fatalf("pulls %+v", e.git.Pulls())
 	}
 	got, _ := e.git.File("adopt/hand", dir+"hand.yaml")
-	if got != res.Order.Spec.Rendered.Files[0].Content || !strings.Contains(got, "    stuttgart-things.com/order-id: "+res.OrderID+"\n") {
+	if got != res.Order.Spec.Rendered.Files[0].Content || !strings.Contains(got, "    stuttgart-things.com/order-id: "+res.OrderID+"\n") ||
+		!strings.Contains(got, "    stuttgart-things.com/adopted-by: user:default/root\n") ||
+		!strings.Contains(got, "    stuttgart-things.com/owner: group:default/platform-team\n") {
 		t.Fatalf("file on the branch:\n%s", got)
 	}
 	if k, _ := e.git.File("adopt/hand", dir+"kustomization.yaml"); k != kust {
@@ -93,13 +95,21 @@ func TestAdoptLifecycle(t *testing.T) {
 		rec.Recovered[0].Template != "adopted:NativeVsphereVM" {
 		t.Fatalf("recover %+v %v", rec, err)
 	}
+	// owner, adopter and orderer come back from the file's annotations
+	if c := rec.Recovered[0]; c.Owner != "group:default/platform-team" || c.AdoptedBy != "user:default/root" || c.RequestedBy != "user:default/root" {
+		t.Fatalf("recovered who: %+v", c)
+	}
 	o = e.wait(t, adopted, "Ready after recovery", phase(v1alpha1.PhaseReady))
+	if o.Spec.RequestedBy != "user:default/root" || o.Spec.Rendered == nil || o.Spec.Rendered.Parameters == nil ||
+		!strings.Contains(string(o.Spec.Rendered.Parameters.Raw), `"owner":"group:default/platform-team"`) {
+		t.Fatalf("recovered spec: requestedBy %q rendered %+v", o.Spec.RequestedBy, o.Spec.Rendered)
+	}
 	if o.Status.History[0].Phase != v1alpha1.PhaseRecovered || o.Status.Delivery.PullRequest == nil || o.Status.Delivery.PullRequest.Number != pr {
 		t.Fatalf("recovered: %+v", o.Status)
 	}
 
 	// The file changes on main after the adopt, before the pull request.
-	res, err = adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "moved.yaml"}, "user:default/root", "")
+	res, err = adopt.Plan(ctx, e.c, e.gh, e.renderer, e.machinery, mc, "default", adopt.Request{ManagementCluster: "machinery", Path: dir + "moved.yaml", Owner: "group:default/platform-team"}, "user:default/root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
