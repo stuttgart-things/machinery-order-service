@@ -188,6 +188,17 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
   <button class="danger" type="submit">Tear down</button>
 </form>
 {{end}}
+{{if .CanDismiss}}
+<h2>Dismiss</h2>
+<p class="muted">Closes the order for good once nothing of it is left: no file on the base branch, no branch, no open pull request, no XR. The service checks that itself and says what is still there.</p>
+<form hx-post="ui/orders/{{.Order.Name}}/dismiss" hx-target="#detail" hx-confirm="Dismiss this order? It stays in the history but leaves the lists."
+      hx-on::before-swap="if (event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; event.detail.isError = false; event.detail.target = this.querySelector('.result'); }">
+  <input type="hidden" name="resourceVersion" value="{{.Order.ResourceVersion}}">
+  <input type="text" name="reason" maxlength="500" placeholder="Reason (optional)">
+  <button class="danger" type="submit">Dismiss</button>
+  <div class="result"></div>
+</form>
+{{end}}
 <h2>Files</h2>
 {{range .Files}}<details><summary><code>{{.Path}}</code></summary><pre>{{.Content}}</pre></details>{{else}}<p class="muted">Not rendered yet.</p>{{end}}
 {{end}}`

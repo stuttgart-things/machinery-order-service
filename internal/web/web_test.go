@@ -353,3 +353,51 @@ func TestDetailShowsExpiry(t *testing.T) {
 		t.Errorf("%d\n%s", code, body)
 	}
 }
+
+func TestDismissButton(t *testing.T) {
+	phases := []v1alpha1.Phase{
+		v1alpha1.PhaseOrdered, v1alpha1.PhasePlaced, v1alpha1.PhasePROpen, v1alpha1.PhaseMerged,
+		v1alpha1.PhaseApplied, v1alpha1.PhaseRecovered, v1alpha1.PhaseBuilding, v1alpha1.PhaseReady,
+		v1alpha1.PhaseTeardownPROpen, v1alpha1.PhaseTearingDown, v1alpha1.PhaseDeleted,
+		v1alpha1.PhaseCancelled, v1alpha1.PhaseFailed, v1alpha1.PhaseDismissed,
+	}
+	var objs []client.Object
+	for _, p := range phases {
+		objs = append(objs, order("ord-"+strings.ToLower(string(p)), "user:default/sthings", p))
+	}
+	h, _ := handler(t, nil, objs...)
+	for _, p := range phases {
+		id := "ord-" + strings.ToLower(string(p))
+		code, body := get(t, h, "/orders/ui/orders/"+id, nil)
+		if code != 200 {
+			t.Fatalf("%s: %d", p, code)
+		}
+		shown := strings.Contains(body, `hx-post="ui/orders/`+id+`/dismiss"`)
+		if want := p == v1alpha1.PhaseFailed || p == v1alpha1.PhaseCancelled; shown != want {
+			t.Errorf("%s: dismiss button shown %v, want %v", p, shown, want)
+		}
+		if m := absolute.FindString(strings.Replace(body, `<base href="/orders/">`, "", 1)); m != "" {
+			t.Errorf("%s: absolute URL %q", p, m)
+		}
+	}
+	if _, body := get(t, h, "/orders/ui/orders/ord-dismissed", nil); !strings.Contains(body, `<span class="pill muted">Dismissed</span>`) {
+		t.Error("Dismissed has no neutral badge")
+	}
+
+	// The lists leave Dismissed out.
+	for _, path := range []string{"/orders/ui/", "/orders/ui/?scope=all", "/orders/ui/rows"} {
+		_, body := get(t, h, path, nil)
+		if strings.Contains(body, "ord-dismissed") || !strings.Contains(body, "ord-failed") {
+			t.Errorf("%s shows Dismissed or hides Failed", path)
+		}
+	}
+
+	// A refusal shows its reason (here: no git configured).
+	req := httptest.NewRequest("POST", "/orders/ui/orders/ord-failed/dismiss", strings.NewReader(url.Values{"reason": {"gone"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), `<p class="error">dismiss is not configured</p>`) {
+		t.Errorf("refusal: %d %s", rec.Code, rec.Body)
+	}
+}

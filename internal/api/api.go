@@ -1,11 +1,13 @@
 // Package api is the service's HTTP API:
 //
 //	POST /api/v1/orders                 order (201), rendered with the caller's token
-//	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=)
+//	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true);
+//	                                    Dismissed only with phase=Dismissed or all=true
 //	GET  /api/v1/orders/watch           Server-Sent Events of order changes
 //	GET  /api/v1/orders/{id}            one order
 //	POST /api/v1/orders/{id}/cancel     cancel before the merge
 //	POST /api/v1/orders/{id}/teardown   remove what a merged order built (ADR 0003)
+//	POST /api/v1/orders/{id}/dismiss    close a Failed/Cancelled order with nothing left
 //	POST /api/v1/recover                rebuild lost Orders from git, admins (ADR 0004)
 //	POST /api/v1/adopt                  take over a hand-written XR as an order, admins (ADR 0004)
 //	GET  /api/v1/management-clusters    where orders can go
@@ -58,14 +60,23 @@ type Server struct {
 	BasePath string
 	// Ready reports whether the caches have synced.
 	Ready func() bool
-	// Git reads the repository for POST /api/v1/recover; nil turns it off.
-	Git recovery.Git
+	// Git reads the repository for recover, adopt and dismiss; nil turns
+	// them off.
+	Git Git
 	// Machinery tells recover and adopt the live XR's scope (#45); nil
 	// leaves it unknown. APIReader reads its token Secrets (uncached).
 	Machinery machinery.Dialer
 	APIReader client.Reader
 	// Extra registers more routes under BasePath (the web UI).
 	Extra func(mux *http.ServeMux, prefix string)
+}
+
+// Git is what the API reads from the repository: recovery.Git for recover
+// and adopt, BranchExists for dismiss. *delivery.GitHub implements it.
+type Git interface {
+	recovery.Git
+	// BranchExists reports whether branch exists in repository.
+	BranchExists(ctx context.Context, repository, branch string) (bool, error)
 }
 
 // CreateRequest is the body of POST /api/v1/orders.
@@ -129,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET "+p+"/api/v1/orders/{id}", s.get)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/cancel", s.cancel)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/teardown", s.teardown)
+		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/dismiss", s.dismiss)
 		mux.HandleFunc("POST "+p+"/api/v1/recover", s.recover)
 		mux.HandleFunc("POST "+p+"/api/v1/adopt", s.adopt)
 		mux.HandleFunc("GET "+p+"/api/v1/management-clusters", s.clusters)
@@ -762,6 +774,17 @@ type Filter struct {
 	Group string
 	// Visible, when set, hides the orders the caller may not see.
 	Visible func(*v1alpha1.Order) bool
+	// All keeps Dismissed orders in a list; without it a list shows them
+	// only when Phase asks for Dismissed.
+	All bool
+}
+
+// Listed reports whether a list shows o: it passes the filter, and it is
+// not Dismissed unless the filter asks for those (All, or Phase). A watch
+// uses Match, so the change of an order turning Dismissed still reaches
+// the watchers (and they drop it).
+func (f Filter) Listed(o *v1alpha1.Order) bool {
+	return f.Match(o) && (f.All || f.Phase != "" || o.Status.Phase != v1alpha1.PhaseDismissed)
 }
 
 // Match reports whether o passes the filter.
@@ -775,7 +798,7 @@ func (f Filter) Match(o *v1alpha1.Order) bool {
 
 func (s *Server) filter(w http.ResponseWriter, r *http.Request, c *Caller) (Filter, bool) {
 	q := r.URL.Query()
-	f := Filter{Phase: q.Get("phase"), Cluster: q.Get("cluster"), Visible: s.visibleTo(c)}
+	f := Filter{Phase: q.Get("phase"), Cluster: q.Get("cluster"), Visible: s.visibleTo(c), All: q.Get("all") == "true"}
 	if q.Get("mine") == "true" {
 		if c.Ref == "" {
 			writeError(w, http.StatusBadRequest, "mine=true needs a login (auth is off)")
@@ -786,7 +809,7 @@ func (s *Server) filter(w http.ResponseWriter, r *http.Request, c *Caller) (Filt
 	return f, true
 }
 
-// List returns the orders that pass f, newest first.
+// List returns the orders f lists (Filter.Listed), newest first.
 func (s *Server) List(ctx context.Context, f Filter) ([]v1alpha1.Order, error) {
 	rows, err := s.ListRows(ctx, f)
 	if err != nil {
@@ -807,7 +830,7 @@ func (s *Server) ListRows(ctx context.Context, f Filter) ([]Row, error) {
 	}
 	out := make([]Row, 0, len(list.Items))
 	for i := range list.Items {
-		if f.Match(&list.Items[i]) {
+		if f.Listed(&list.Items[i]) {
 			out = append(out, RowOf(&list.Items[i]))
 		}
 	}

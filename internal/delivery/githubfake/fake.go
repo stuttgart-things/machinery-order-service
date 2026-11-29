@@ -712,6 +712,29 @@ func (s *Server) Commit(branch, message string, files map[string]*string) string
 	return sha
 }
 
+// OpenPR opens a pull request of head (an existing branch) against base, as
+// someone outside the service would, and returns its number; 0 when head
+// does not exist.
+func (s *Server) OpenPR(head, base, title string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sha, ok := s.refs["heads/"+head]
+	if !ok {
+		return 0
+	}
+	pr := &PR{Number: len(s.pulls) + 1, Title: title, Head: head, Base: base, HeadSHA: sha, State: "open"}
+	s.pulls = append(s.pulls, pr)
+	return pr.Number
+}
+
+// DeleteBranch deletes branch, as a reviewer would after closing its pull
+// request.
+func (s *Server) DeleteBranch(branch string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.refs, "heads/"+branch)
+}
+
 // ClosePR closes pull request n without merging, as a reviewer would.
 func (s *Server) ClosePR(n int) {
 	s.mu.Lock()

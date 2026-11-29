@@ -56,6 +56,16 @@ func (g *GitHub) File(ctx context.Context, repository, ref, p string) (string, b
 	return content, ok, err
 }
 
+// BranchExists reports whether branch exists (git refs API).
+func (g *GitHub) BranchExists(ctx context.Context, repository, branch string) (bool, error) {
+	owner, repo, err := split(repository)
+	if err != nil {
+		return false, err
+	}
+	head, err := g.branchHead(ctx, owner, repo, branch)
+	return head != "", err
+}
+
 // Origin is the commit that brought an order to the base branch.
 type Origin struct {
 	// CommitSHA is the commit with the order's Order-Id trailer.

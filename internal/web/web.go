@@ -1,12 +1,14 @@
 // Package web is the UI, stage 1 of stuttgart-things/stuttgart-things#4300:
-// two pages, read-only except Cancel and Tear down. No ordering form: orders come in
+// two pages, read-only except Cancel, Tear down and Dismiss. No ordering form: orders come in
 // through the API (claims, Backstage).
 //
 //	ui/                 My orders: phase, cluster, PR, live status; SSE updates
 //	ui/?scope=all       All I may see (ADR 0001: admins every order, others
 //	                    their own and their teams'), with orderer and group;
-//	                    &group= keeps one group, &sort=group groups the rows
-//	ui/orders/{id}      Order detail: timeline, files, PR/commit, order ID, Cancel, Tear down
+//	                    &group= keeps one group, &sort=group groups the rows;
+//	                    neither list shows Dismissed orders
+//	ui/orders/{id}      Order detail: timeline, files, PR/commit, order ID, Cancel, Tear down,
+//	                    Dismiss (Failed/Cancelled with nothing left)
 //	ui/manifest.json    sthings-portal manifest (no login)
 //	ui/fragment/orders  portal overview fragment: my orders by state, newest
 //
@@ -55,6 +57,7 @@ func (u *UI) Register(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("GET "+prefix+"/ui/orders/{id}/body", u.detailBody)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/cancel", u.cancel)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/teardown", u.teardown)
+	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/dismiss", u.dismiss)
 	mux.HandleFunc("GET "+prefix+"/ui/manifest.json", u.manifest)
 	mux.HandleFunc("GET "+prefix+"/ui/fragment/orders", u.ordersFragment)
 	mux.Handle("GET "+prefix+"/ui/static/", http.StripPrefix(prefix+"/ui/", http.FileServerFS(staticFS)))
@@ -252,7 +255,8 @@ func (u *UI) events(w http.ResponseWriter, r *http.Request) {
 			}
 			return e.Order.ResourceVersion, true
 		}
-		if e.Type == "DELETED" {
+		if e.Type == "DELETED" || !f.Listed(e.Order) {
+			// gone, or no longer listed (Dismissed): the page drops the row
 			return fmt.Sprintf(`<tr id="row-%s" data-deleted="true"></tr>`, template.HTMLEscapeString(e.Order.Name)), true
 		}
 		var buf bytes.Buffer
@@ -269,6 +273,7 @@ type detailData struct {
 	Files       []v1alpha1.RenderedFile
 	CanCancel   bool
 	CanTearDown bool
+	CanDismiss  bool
 	Error       string
 }
 
@@ -292,6 +297,9 @@ func (u *UI) load(w http.ResponseWriter, r *http.Request) (*api.Caller, *detailD
 	}
 	d.CanCancel = o.Status.Phase.BeforeMerge() && !o.Spec.Cancel && u.API.MayCancel(c, o)
 	d.CanTearDown = api.TeardownRefused(o) == "" && u.API.MayTearDown(c, o)
+	// The service checks what is left when asked; the button only needs
+	// the phase.
+	d.CanDismiss = o.Status.Phase.Dismissable() && u.API.MaySee(c, o)
 	return c, d, true
 }
 
@@ -331,6 +339,20 @@ func (u *UI) teardown(w http.ResponseWriter, r *http.Request) {
 	u.after(w, r, id, status, body, "teardown failed")
 }
 
+// dismiss closes a Failed or Cancelled order with nothing left; a refusal
+// (409 what is still there, 503 machinery cannot tell) shows its reason.
+func (u *UI) dismiss(w http.ResponseWriter, r *http.Request) {
+	c, ok := u.authorize(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	status, body := u.API.Dismiss(r.Context(), c, id, api.DismissRequest{
+		Reason: strings.TrimSpace(r.FormValue("reason")), ResourceVersion: r.FormValue("resourceVersion"),
+	})
+	u.after(w, r, id, status, body, "dismiss failed")
+}
+
 // after answers an action: the error, or the reloaded detail body.
 func (u *UI) after(w http.ResponseWriter, r *http.Request, id string, status int, body any, failed string) {
 	if status/100 != 2 {
@@ -367,7 +389,7 @@ func phaseClass(p v1alpha1.Phase) string {
 		return "ok"
 	case v1alpha1.PhaseFailed:
 		return "bad"
-	case v1alpha1.PhaseCancelled, v1alpha1.PhaseDeleted:
+	case v1alpha1.PhaseCancelled, v1alpha1.PhaseDeleted, v1alpha1.PhaseDismissed:
 		return "muted"
 	case "":
 		return "muted"

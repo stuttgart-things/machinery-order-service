@@ -31,7 +31,7 @@ const (
 )
 
 // Phase is where an order stands, across git and the live side.
-// +kubebuilder:validation:Enum=Ordered;Placed;PROpen;Merged;Applied;Recovered;Building;Ready;TeardownPROpen;TearingDown;Deleted;Cancelled;Failed
+// +kubebuilder:validation:Enum=Ordered;Placed;PROpen;Merged;Applied;Recovered;Building;Ready;TeardownPROpen;TearingDown;Deleted;Cancelled;Failed;Dismissed
 type Phase string
 
 const (
@@ -59,11 +59,21 @@ const (
 	PhaseDeleted   Phase = "Deleted"
 	PhaseCancelled Phase = "Cancelled"
 	PhaseFailed    Phase = "Failed"
+	// PhaseDismissed: a Failed or Cancelled order with nothing left (no file
+	// on the base branch, no branch, no open pull request, no XR) that a
+	// person closed (POST /api/v1/orders/{id}/dismiss). Final: the CR and
+	// its history stay, the default lists leave it out.
+	PhaseDismissed Phase = "Dismissed"
 )
 
 // Terminal reports whether nothing moves an order out of the phase any more.
 func (p Phase) Terminal() bool {
-	return p == PhaseCancelled || p == PhaseFailed
+	return p == PhaseCancelled || p == PhaseFailed || p == PhaseDismissed
+}
+
+// Dismissable reports whether a dismiss may close an order in the phase.
+func (p Phase) Dismissable() bool {
+	return p == PhaseFailed || p == PhaseCancelled
 }
 
 // Teardownable reports whether a teardown may start from the phase: the

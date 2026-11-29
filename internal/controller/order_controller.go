@@ -6,6 +6,8 @@
 //	Ordered → Placed → PROpen → Merged → Applied → Building → Ready
 //	                     └→ Cancelled (cancel, or the PR closed unmerged)
 //	Failed: the order cannot go on as it is (bad parameters, a taken name)
+//	Dismissed: a Failed or Cancelled order with nothing left, closed through
+//	the API (POST /api/v1/orders/{id}/dismiss); the controller leaves it alone
 //
 // An order with spec.autoMerge.expiresAt (the rule's maxLifetime, #27) is
 // cancelled when it runs out before its merge, and torn down after it.

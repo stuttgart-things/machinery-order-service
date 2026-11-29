@@ -51,23 +51,25 @@ on the base branch.
 | `Deleted` | machinery no longer sees the XR. After a teardown this is final; otherwise (the XR was Ready and got lost) the order follows it again should it come back. `status.live` keeps the last address and info, `lastSeenAt` says when |
 | `Cancelled` | cancelled before the merge, or the PR was closed unmerged |
 | `Failed` | cannot go on as is: invalid parameters, a taken name or branch, cordoned cluster. A cluster that is **not ready** does not fail an order: it waits in `Ordered`/`Placed` with the reason in `status.message` |
+| `Dismissed` | a `Failed` or `Cancelled` order of which nothing is left, closed by a person (`POST /api/v1/orders/{id}/dismiss`). Final; the CR and its history stay (who, when, why in `status.history`). Not an error, and left out of the default lists |
 
 ## API
 
 | Method | Path | |
 |---|---|---|
 | `POST` | `/api/v1/orders` | `{"template", "managementCluster", "parameters", "reason", "autoMerge"}` → 201 Order, already `Ordered` with a message on what follows, `Location` header. 400 with `fields` when claim-machinery-api rejects parameters, 400 with the valid names for an unknown cluster, 409 for a cordoned or not ready cluster, 400 (field `managementCluster`) when the cluster does not offer the rendered XR's kind/version, 403 when `autoMerge` matches no rule of the cluster |
-| `GET` | `/api/v1/orders` | `?mine=true`, `?phase=`, `?cluster=`; without the rendered files. Only the orders the caller may see (below) |
-| `GET` | `/api/v1/orders/watch` | Server-Sent Events, `event: order`, same filters and visibility |
+| `GET` | `/api/v1/orders` | `?mine=true`, `?phase=`, `?cluster=`, `?all=true`; without the rendered files. Only the orders the caller may see (below). `Dismissed` orders only with `?phase=Dismissed` or `?all=true` |
+| `GET` | `/api/v1/orders/watch` | Server-Sent Events, `event: order`, same filters and visibility; an order turning `Dismissed` is sent once more (so a client drops it) |
 | `GET` | `/api/v1/orders/{id}` | one order with its files; 404 when the caller may not see it |
 | `POST` | `/api/v1/orders/{id}/cancel` | `{"resourceVersion"}` optional: 409 when the order moved. Only before the merge, by whoever may see it |
 | `POST` | `/api/v1/orders/{id}/teardown` | `{"reason", "autoMerge", "resourceVersion"}` → 202. Only merged orders, by whoever may see them; 409 before the merge, while a teardown runs or after one completed; 403 when `autoMerge` is asked by someone other than the orderer or matches no rule with `actions: [teardown]` |
+| `POST` | `/api/v1/orders/{id}/dismiss` | `{"reason", "resourceVersion"}` optional → 200 Order in `Dismissed` (again 200 when it is already). Only `Failed` or `Cancelled` orders (409 otherwise), by whoever may see them. The service checks first that nothing of the order is left and answers 409 with what still exists, also in `fields` (`file:<path>`, `branch:<name>`, `pullRequest:<n>`, `xr:<kind>/[<namespace>/]<name>`): a file of the order (`status.files`, the rendered files) on the base branch; one of its own branches as `status.delivery` and `status.teardown.delivery` record them (another order's branch of the same name does not count); an open pull request of those branches or with their numbers; its XR (`status.xrRef`) as machinery on the cluster sees it. 503 when machinery cannot be asked or the cluster has none (the XR is not known to be gone), 409 when the ManagementCluster is gone, 501 without GitHub access configured |
 | `POST` | `/api/v1/recover` | `{"managementCluster", "dryRun"}` (no cluster = all) → 200 `{"results": [{"managementCluster", "existing", "recovered", "skipped"}]}`. Admins only (403). Rebuilds the Orders whose CRs are gone from the order files on the base branch: same order ID, `requested-by` (else `adopted-by`) and `owner` from the file, files and pull request from the `Order-Id:` commit, phase `Recovered`. Open pull requests with an `Order-Id:` trailer are picked up too: an unmerged order starts in `PROpen`, an order with an open `delete-claim/...` PR in `TeardownPROpen`. `dryRun` creates nothing ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `POST` | `/api/v1/adopt` | `{"managementCluster", "path", "owner", "template", "parameters", "reason", "dryRun"}` → 201 (dry run 200) `{"orderID", "path", "kind", "name", "scope", "template", "owner", "added"}`. Admins only, and only where the cluster opens it: `spec.adoptKinds` (empty = off, 403) and a file in `spec.adoptPaths`. Takes over the hand-written XR in `path` as an order: a pull request `adopt/<xr>` adds only the `order-id` label and annotation, the `template` and `adopted-by` annotations and, when the file names none, `owner` (then required in the request). `template` optional (checked: its rendered XR must be of the XR's kind), else `adopted:<Kind>`. Refused: `spec.adoptExclude` of the cluster (403), a kind outside `allowedKinds`, an XR with an order-id already (409), a file in the orders directory ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge"}]}`: where orders can go, whether the cluster is healthy, what it can build, and who may auto-merge what |
 | `GET` | `/ui/` | **My orders**, live through SSE |
 | `GET` | `/ui/?scope=all` | **All orders** (admins) or **All I may see** (own + the teams', ADR 0001), with orderer and group; `group=<group>` (or `-` for none) keeps one group, `sort=group` groups the rows. Group = the order's `owner`, else the orderer's groups at order time |
-| `GET` | `/ui/orders/{id}` | **Order detail**: timeline, files, PR/commit, order ID, Cancel, Tear down (a human merges) |
+| `GET` | `/ui/orders/{id}` | **Order detail**: timeline, files, PR/commit, order ID, Cancel, Tear down (a human merges), Dismiss (`Failed`/`Cancelled`; shows why it was refused). The lists leave `Dismissed` orders out |
 | `GET` | `/ui/manifest.json` | sthings-portal manifest (no login): title `Orders`, one fragment |
 | `GET` | `/ui/fragment/orders` | Portal overview fragment: the caller's orders open/ready/failed and the newest five, linked to their detail |
 | `GET` | `/health`, `/ready`, `/version` | |
@@ -105,9 +107,9 @@ visibility (ADR 0001), auto-merge rules (ADR 0002), teardown (ADR 0003).
 |---|---|
 | `CreateOrder` | `POST /api/v1/orders` |
 | `GetOrder` | `GET /api/v1/orders/{id}` (with the rendered files) |
-| `ListOrders` | `GET /api/v1/orders` (`filter.mine`, `.phase`, `.cluster`) |
-| `WatchOrders` (server stream) | `GET /api/v1/orders/watch`; `send_initial` sends the current orders and `SYNCED` first, `resource_version` resumes (orders changed after it); `order_id` + `until_phases` follows one order and ends there (Cancelled/Failed/deleted always end it) |
-| `CancelOrder`, `TeardownOrder` | `POST /api/v1/orders/{id}/cancel`, `/teardown` |
+| `ListOrders` | `GET /api/v1/orders` (`filter.mine`, `.phase`, `.cluster`, `.all`) |
+| `WatchOrders` (server stream) | `GET /api/v1/orders/watch`; `send_initial` sends the current orders and `SYNCED` first, `resource_version` resumes (orders changed after it); `order_id` + `until_phases` follows one order and ends there (Cancelled/Failed/Dismissed/deleted always end it); the initial orders leave `Dismissed` out like the list |
+| `CancelOrder`, `TeardownOrder`, `DismissOrder` | `POST /api/v1/orders/{id}/cancel`, `/teardown`, `/dismiss` |
 | `ListManagementClusters` | `GET /api/v1/management-clusters` |
 
 Auth as REST: the ZITADEL token in the `authorization` metadata
@@ -115,8 +117,9 @@ Auth as REST: the ZITADEL token in the `authorization` metadata
 `Unauthenticated`; no order role: `PermissionDenied`; an order the caller may
 not see: `NotFound`. Errors: 400 → `InvalidArgument` (claim-machinery-api's
 fields as `google.rpc.BadRequest` field violations), 403 → `PermissionDenied`,
-404 → `NotFound`, 409 → `FailedPrecondition`, or `Aborted` when the order
-moved since `resource_version`. Health (`grpc.health.v1`) and reflection need
+404 → `NotFound`, 409 → `FailedPrecondition` (a refused dismiss lists what is
+left as field violations), or `Aborted` when the order moved since
+`resource_version`, 502/503 → `Unavailable`, 501 → `Unimplemented`. Health (`grpc.health.v1`) and reflection need
 no token.
 
 A separate port instead of h2c on the HTTP port: no HTTP middleware or SSE
@@ -336,6 +339,9 @@ Tests use fakes for everything outside: `internal/delivery/githubfake`
 
 ## Not here yet
 
+- removing old records automatically (say, `Dismissed` or `Deleted` orders
+  older than N days: delete or archive the CR); today a dismissed order stays
+  until someone deletes it
 - adopting ClusterStacks: only once `hack/claim-deletion.py` in the fleet
   repo can tear them down ([ADR 0004](docs/adr/0004-recover-adopt.md)); finding
   XRs by order-id in machinery itself is stuttgart-things/machinery#116

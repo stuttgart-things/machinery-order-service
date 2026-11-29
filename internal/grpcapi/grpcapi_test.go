@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/api"
 	"github.com/stuttgart-things/machinery-order-service/internal/auth"
 	"github.com/stuttgart-things/machinery-order-service/internal/auth/authtest"
+	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
+	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
 	"github.com/stuttgart-things/machinery-order-service/internal/grpcapi"
 	"github.com/stuttgart-things/machinery-order-service/internal/render"
 	"github.com/stuttgart-things/machinery-order-service/internal/render/rendertest"
@@ -385,5 +388,79 @@ func TestWatch(t *testing.T) {
 	}
 	if evs = recvAll(t, ws, 1); evs[0].GetType() != "SYNCED" {
 		t.Errorf("resumed %v", evs)
+	}
+}
+
+func TestDismissOrder(t *testing.T) {
+	s := newSetup(t)
+	alice := s.token(t, "alice", "backstage-team-other")
+	dave := s.token(t, "dave", "backstage-team-other")
+	o := s.create(t, alice, "dismiss")
+	s.setPhase(t, o.Id, v1alpha1.PhaseFailed)
+
+	if _, err := s.oc.DismissOrder(as(alice), &orderv1.DismissOrderRequest{Id: o.Id}); code(err) != codes.Unimplemented {
+		t.Errorf("without git: %v", err)
+	}
+	git := githubfake.New("stuttgart-things", "stuttgart-things", map[string]string{"README.md": "fleet\n"})
+	t.Cleanup(git.Close)
+	gh, err := delivery.New(git.URL, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.api.Git = gh
+
+	full, err := s.oc.GetOrder(as(alice), &orderv1.GetOrderRequest{Id: o.Id})
+	if err != nil || len(full.GetRendered().GetFiles()) == 0 {
+		t.Fatalf("get: %v %v", full, err)
+	}
+	p := full.GetRendered().GetFiles()[0].GetPath()
+	content := "kind: X\n"
+	git.Commit("main", "the order's file", map[string]*string{p: &content})
+
+	if _, err := s.oc.DismissOrder(as(dave), &orderv1.DismissOrderRequest{Id: o.Id}); code(err) != codes.NotFound {
+		t.Errorf("a stranger: %v", err)
+	}
+	_, err = s.oc.DismissOrder(as(alice), &orderv1.DismissOrderRequest{Id: o.Id})
+	if code(err) != codes.FailedPrecondition {
+		t.Fatalf("file left: %v", err)
+	}
+	var fields []string
+	for _, d := range status.Convert(err).Details() {
+		if br, ok := d.(*errdetails.BadRequest); ok {
+			for _, v := range br.GetFieldViolations() {
+				fields = append(fields, v.GetField())
+			}
+		}
+	}
+	if len(fields) != 1 || fields[0] != "file:"+p {
+		t.Errorf("field violations %v", fields)
+	}
+	if _, err := s.oc.DismissOrder(as(alice), &orderv1.DismissOrderRequest{Id: o.Id, ResourceVersion: "999"}); code(err) != codes.Aborted {
+		t.Errorf("stale resource_version: %v", err)
+	}
+
+	git.Commit("main", "gone", map[string]*string{p: nil})
+	got, err := s.oc.DismissOrder(as(alice), &orderv1.DismissOrderRequest{Id: o.Id, Reason: "nothing left"})
+	if err != nil || got.GetPhase() != "Dismissed" {
+		t.Fatalf("dismiss: %v %v", got, err)
+	}
+	if h := got.GetHistory(); h[len(h)-1].GetMessage() != "dismissed by user:default/alice: nothing left" {
+		t.Errorf("history %v", h)
+	}
+
+	l, err := s.oc.ListOrders(as(alice), &orderv1.ListOrdersRequest{})
+	if err != nil || len(l.GetOrders()) != 0 {
+		t.Errorf("default list shows Dismissed: %v %v", l, err)
+	}
+	l, err = s.oc.ListOrders(as(alice), &orderv1.ListOrdersRequest{Filter: &orderv1.OrderFilter{All: true}})
+	if err != nil || len(l.GetOrders()) != 1 {
+		t.Errorf("all: %v %v", l, err)
+	}
+
+	r := s.create(t, alice, "ready")
+	s.setPhase(t, r.Id, v1alpha1.PhaseReady)
+	if _, err := s.oc.DismissOrder(as(alice), &orderv1.DismissOrderRequest{Id: r.Id}); code(err) != codes.FailedPrecondition ||
+		!strings.Contains(status.Convert(err).Message(), "Ready") {
+		t.Errorf("a Ready order: %v", err)
 	}
 }

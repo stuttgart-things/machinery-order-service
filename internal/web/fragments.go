@@ -106,7 +106,7 @@ func (u *UI) ordersFragment(w http.ResponseWriter, r *http.Request) {
 			data.Ready++
 		case v1alpha1.PhaseFailed:
 			data.Failed++
-		case v1alpha1.PhaseCancelled, v1alpha1.PhaseDeleted:
+		case v1alpha1.PhaseCancelled, v1alpha1.PhaseDeleted, v1alpha1.PhaseDismissed:
 		default:
 			data.Open++
 		}

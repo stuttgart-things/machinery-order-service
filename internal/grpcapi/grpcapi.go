@@ -135,6 +135,8 @@ func httpCode(code int) codes.Code {
 		return codes.FailedPrecondition
 	case http.StatusBadGateway, http.StatusServiceUnavailable:
 		return codes.Unavailable
+	case http.StatusNotImplemented:
+		return codes.Unimplemented
 	}
 	if code/100 == 4 {
 		return codes.InvalidArgument
@@ -195,7 +197,7 @@ func (s *Server) GetOrder(ctx context.Context, req *orderv1.GetOrderRequest) (*o
 
 // filter is the REST API's filter for the request.
 func (s *Server) filter(c *api.Caller, f *orderv1.OrderFilter) (api.Filter, error) {
-	out := api.Filter{Phase: f.GetPhase(), Cluster: f.GetCluster(), Visible: s.API.VisibleTo(c)}
+	out := api.Filter{Phase: f.GetPhase(), Cluster: f.GetCluster(), Visible: s.API.VisibleTo(c), All: f.GetAll()}
 	if f.GetMine() {
 		if c.Ref == "" {
 			return out, status.Error(codes.InvalidArgument, "mine needs a login (auth is off)")
@@ -332,6 +334,14 @@ func (s *Server) CancelOrder(ctx context.Context, req *orderv1.CancelOrderReques
 func (s *Server) TeardownOrder(ctx context.Context, req *orderv1.TeardownOrderRequest) (*orderv1.Order, error) {
 	code, body := s.API.Teardown(ctx, caller(ctx), req.GetId(), api.TeardownRequest{
 		Reason: req.GetReason(), AutoMerge: req.GetAutoMerge(), ResourceVersion: req.GetResourceVersion(),
+	})
+	return result(code, body, false)
+}
+
+// DismissOrder implements orderv1.OrderServiceServer.
+func (s *Server) DismissOrder(ctx context.Context, req *orderv1.DismissOrderRequest) (*orderv1.Order, error) {
+	code, body := s.API.Dismiss(ctx, caller(ctx), req.GetId(), api.DismissRequest{
+		ResourceVersion: req.GetResourceVersion(), Reason: req.GetReason(),
 	})
 	return result(code, body, false)
 }
