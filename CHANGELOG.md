@@ -1,3 +1,10 @@
+## [0.15.2](https://github.com/stuttgart-things/machinery-order-service/compare/v0.15.1...v0.15.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **render:** claim-machinery-api trouble answers 502/503, not 400; one retry ([#44](https://github.com/stuttgart-things/machinery-order-service/issues/44)) ([#47](https://github.com/stuttgart-things/machinery-order-service/issues/47)) ([ab9077d](https://github.com/stuttgart-things/machinery-order-service/commit/ab9077d0aa504bab8846e8994095405a4cb65497))
+
 ## [0.15.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.15.0...v0.15.1) (2026-11-29)
 
 
