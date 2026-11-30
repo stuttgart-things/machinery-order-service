@@ -1,3 +1,10 @@
+# [0.19.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.18.0...v0.19.0) (2026-11-30)
+
+
+### Features
+
+* **auth:** retire the backstage-beta- prefix, a team role never maps onto an unlock or explicit role group ([#58](https://github.com/stuttgart-things/machinery-order-service/issues/58)) ([4ed4673](https://github.com/stuttgart-things/machinery-order-service/commit/4ed4673aa14db36adb32f0062d5c36654f3ed334))
+
 # [0.18.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.17.2...v0.18.0) (2026-11-30)
 
 
