@@ -41,6 +41,9 @@ type Resource struct {
 	Info map[string]string
 	// Conditions are the object's status.conditions, in their order.
 	Conditions []Condition
+	// Labels are the object's stuttgart-things.com/* labels (machinery
+	// v1.20.0, stuttgart-things/machinery#116); nil from an older machinery.
+	Labels map[string]string
 }
 
 // Condition is one entry of status.conditions.
@@ -235,5 +238,6 @@ func fromStatus(st *maschinist.ResourceStatus) *Resource {
 		Address:       address,
 		Info:          info,
 		Conditions:    conds,
+		Labels:        st.GetLabels(),
 	}
 }

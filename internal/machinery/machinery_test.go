@@ -29,7 +29,7 @@ func (f *fakeServer) GetResourceDetail(ctx context.Context, r *maschinist.Resour
 	if r.Name != "demo-vm" {
 		return nil, status.Error(codes.NotFound, "no")
 	}
-	return &maschinist.ResourceStatus{Name: r.Name, Kind: r.Kind, Ready: true, ConnectionDetails: "10.0.0.5 | started=true, ansibleSucceeded=True", InfoFields: map[string]string{"ansible": "Ready"}}, nil
+	return &maschinist.ResourceStatus{Name: r.Name, Kind: r.Kind, Ready: true, ConnectionDetails: "10.0.0.5 | started=true, ansibleSucceeded=True", InfoFields: map[string]string{"ansible": "Ready"}, Labels: map[string]string{"stuttgart-things.com/order-id": "ord-1"}}, nil
 }
 
 func (f *fakeServer) GetResources(ctx context.Context, r *maschinist.ResourceRequest) (*maschinist.ResourceListResponse, error) {
@@ -72,7 +72,8 @@ func TestGRPCClient(t *testing.T) {
 	}
 	r, err := c.Get(context.Background(), "NativeVsphereVM", "demo-vm", "default")
 	if err != nil || !r.Found || !r.Ready || r.Address != "10.0.0.5" || r.Info["ansible"] != "Ready" ||
-		r.Info["started"] != "true" || r.Info["ansibleSucceeded"] != "True" {
+		r.Info["started"] != "true" || r.Info["ansibleSucceeded"] != "True" ||
+		r.Labels["stuttgart-things.com/order-id"] != "ord-1" {
 		t.Fatalf("get: %+v %v", r, err)
 	}
 	if fs.auth != "Bearer t0k" {

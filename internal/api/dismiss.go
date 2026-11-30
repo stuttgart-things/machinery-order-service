@@ -35,9 +35,8 @@ type DismissRequest struct {
 // out. The service checks itself that nothing of THIS order is left (a
 // later order of the same name does not block): no file of the order on
 // the base branch, none of its own branches, no open pull request of them,
-// no XR as machinery sees it (ownFile and the branch check say what counts
-// as the order's; any XR found counts until machinery reports labels,
-// stuttgart-things/machinery#116). Whatever still exists is listed in a
+// no XR of the order as machinery sees it (ownFile, the branch check and
+// ownXR say what counts as the order's). Whatever still exists is listed in a
 // 409 (ErrorResponse.Fields: file:<path>, branch:<name>,
 // pullRequest:<number>, xr:<kind>/[<namespace>/]<name>). When machinery
 // cannot answer, the XR is not known to be gone: 503, nothing changes.
@@ -293,10 +292,7 @@ func (s *Server) leftovers(ctx context.Context, o *v1alpha1.Order) (left map[str
 		if err != nil {
 			return left, http.StatusServiceUnavailable, fmt.Sprintf("cannot verify the XR %s is gone: %v", xr, err)
 		}
-		// Any XR machinery finds counts: machinery does not report an
-		// object's labels over gRPC yet, so the XR's order-id label cannot
-		// be compared. That check follows with stuttgart-things/machinery#116.
-		if res.Found {
+		if res.Found && ownXR(res, o.Name) {
 			left["xr:"+xr] = "XR " + xr + " on " + mc.Name
 		}
 	}
@@ -369,6 +365,15 @@ func ownFile(content, id string) bool {
 		}
 	}
 	return !foreign
+}
+
+// ownXR reports whether the XR machinery found counts as the order's: its
+// order-id label is id. An XR without an order-id label counts too (safe
+// side, also what an older machinery without labels gives); one labelled
+// for another order does not (a later order of the same name).
+func ownXR(res *machinery.Resource, id string) bool {
+	v := res.Labels[v1alpha1.OrderIDKey]
+	return v == "" || v == id
 }
 
 // teardownDelivery is the delivery of o's teardown, nil when it has none.
