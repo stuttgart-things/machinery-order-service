@@ -24,13 +24,25 @@ func TestUserRef(t *testing.T) {
 }
 
 func TestGroups(t *testing.T) {
-	id := Identity{Roles: []string{"backstage-platform", "backstage-team-sre", "backstage-beta-vm", "portal-admin", "backstage-team-"}}
-	assert.Equal(t, []string{"group:default/beta-vm", "group:default/platform-team", "group:default/sre"}, Config{}.Groups(id),
-		"sthings-backstage's defaults and prefixes; unknown roles and empty names give nothing")
+	id := Identity{Roles: []string{"backstage-platform", "backstage-team-sre", "backstage-beta-vm", "order-vm", "portal-admin", "backstage-team-"}}
+	assert.Equal(t, []string{"group:default/platform-team", "group:default/sre"}, Config{}.Groups(id),
+		"sthings-backstage's defaults and team prefix; retired beta roles, unlock roles, unknown roles and empty names give nothing")
 
 	custom := Config{RoleGroups: map[string]string{"portal-admin": "group:default/admins"}}
-	assert.Equal(t, []string{"group:default/admins", "group:default/beta-vm", "group:default/sre"}, custom.Groups(id),
+	assert.Equal(t, []string{"group:default/admins", "group:default/sre"}, custom.Groups(id),
 		"AUTH_ROLE_GROUPS replaces the explicit defaults, the prefixes stay")
+}
+
+// A team role never maps onto a group another role stands for (as in
+// sthings-backstage): an unlock role's or an explicit role group.
+func TestGroupsReservedTeamNames(t *testing.T) {
+	id := Identity{Roles: []string{"backstage-team-order-vm", "backstage-team-Platform-Team", "backstage-team-guests", "backstage-team-ordering"}}
+	assert.Equal(t, []string{"group:default/ordering"}, Config{}.Groups(id))
+
+	custom := Config{RoleGroups: map[string]string{"portal-admin": "group:default/admins"}}
+	id = Identity{Roles: []string{"backstage-team-admins", "backstage-team-platform-team"}}
+	assert.Equal(t, []string{"group:default/platform-team"}, custom.Groups(id),
+		"only the configured role groups are reserved")
 }
 
 func TestParseRoleGroups(t *testing.T) {

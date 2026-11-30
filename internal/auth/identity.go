@@ -22,12 +22,18 @@ var DefaultRoleGroups = map[string]string{
 	"backstage-developer": "group:default/guests",
 }
 
-// RoleGroupPrefixes is sthings-backstage's ROLE_GROUP_PREFIXES: roles mapped
-// by name, checked after the explicit role groups.
+// RoleGroupPrefixes are the owner groups of sthings-backstage's
+// ROLE_GROUP_PREFIXES: roles mapped by name, checked after the explicit role
+// groups. Its unlock roles (order-<what> -> group:default/order-<what>) are
+// left out on purpose: they unlock templates and never own an order.
 var RoleGroupPrefixes = []struct{ Role, Group string }{
-	{"backstage-beta-", "group:default/beta-"},
 	{"backstage-team-", "group:default/"},
 }
+
+// reservedTeamPrefixes are the group names a team role may not map to, as in
+// sthings-backstage: those of the unlock roles. A team role named like an
+// explicit role group (backstage-team-platform-team) maps to nothing either.
+var reservedTeamPrefixes = []string{"order-"}
 
 // entityName is a Backstage entity name: letters, digits, '-', '_', '.', at
 // most 63 characters, starting and ending with a letter or digit.
@@ -78,7 +84,9 @@ func (c Config) Groups(id Identity) []string {
 		}
 		for _, p := range RoleGroupPrefixes {
 			if rest, ok := strings.CutPrefix(r, p.Role); ok && entityName.MatchString(rest) {
-				set[p.Group+rest] = true
+				if g := p.Group + rest; !reservedGroup(g, explicit) {
+					set[g] = true
+				}
 				break
 			}
 		}
@@ -100,4 +108,21 @@ func (c Config) IsAdmin(id Identity) bool {
 // roles: no limit, one of them, or an admin.
 func (c Config) MayOrder(id Identity, roles []string) bool {
 	return len(roles) == 0 || intersects(id.Roles, roles) || c.IsAdmin(id)
+}
+
+// reservedGroup reports whether a team role's group would be one another
+// role stands for: an unlock role's or an explicit role group.
+func reservedGroup(group string, explicit map[string]string) bool {
+	name := strings.ToLower(strings.TrimPrefix(group, "group:default/"))
+	for _, p := range reservedTeamPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	for _, g := range explicit {
+		if strings.EqualFold(g, group) {
+			return true
+		}
+	}
+	return false
 }
