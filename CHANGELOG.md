@@ -1,3 +1,10 @@
+# [0.18.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.17.2...v0.18.0) (2026-11-30)
+
+
+### Features
+
+* **sync:** owner and adopted-by from the XR's annotations into status ([#50](https://github.com/stuttgart-things/machinery-order-service/issues/50)) ([#56](https://github.com/stuttgart-things/machinery-order-service/issues/56)) ([78224c9](https://github.com/stuttgart-things/machinery-order-service/commit/78224c9bad3b60b077b03993052484eb7a38b398))
+
 ## [0.17.2](https://github.com/stuttgart-things/machinery-order-service/compare/v0.17.1...v0.17.2) (2026-11-30)
 
 
