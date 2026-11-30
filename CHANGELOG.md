@@ -1,3 +1,10 @@
+## [0.17.2](https://github.com/stuttgart-things/machinery-order-service/compare/v0.17.1...v0.17.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **dismiss:** XR counts as the order's by its order-id label (machinery v1.20.0) ([#55](https://github.com/stuttgart-things/machinery-order-service/issues/55)) ([02242a0](https://github.com/stuttgart-things/machinery-order-service/commit/02242a069794cd41755b4f24ec9eeb50421bcd5e)), closes [stuttgart-things/machinery#116](https://github.com/stuttgart-things/machinery/issues/116) [#49](https://github.com/stuttgart-things/machinery-order-service/issues/49)
+
 ## [0.17.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.17.0...v0.17.1) (2026-11-30)
 
 
