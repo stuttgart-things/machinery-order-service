@@ -376,6 +376,12 @@ func TestDismissLeftovers(t *testing.T) {
 			t.Fatalf("cluster-scoped XR: %d %v", code, out)
 		}
 		e.mach.Delete("NativeVsphereVM", "", "vm-xr")
+		// The XR carries this order's order-id label: it is the order's.
+		e.mach.Set("NativeVsphereVM", "default", "vm-xr", machinery.Resource{Labels: map[string]string{v1alpha1.OrderIDKey: "ord-xr"}})
+		if code, out := e.dismiss(t, "ord-xr", alice, nil); code != 409 || fieldsOf(out)["xr:NativeVsphereVM/default/vm-xr"] == nil {
+			t.Fatalf("own XR: %d %v", code, out)
+		}
+		e.mach.Delete("NativeVsphereVM", "default", "vm-xr")
 
 		e.mach.SetDown(true)
 		if code, out := e.dismiss(t, "ord-xr", alice, nil); code != http.StatusServiceUnavailable || !strings.Contains(out["error"].(string), "cannot verify the XR") {
@@ -388,6 +394,15 @@ func TestDismissLeftovers(t *testing.T) {
 		if code, out := e.dismiss(t, "ord-xr", alice, nil); code != 200 {
 			t.Errorf("XR gone: %d %v", code, out)
 		}
+
+		// An XR of the name labelled for another order (a later order of
+		// the same name) is not this order's: it does not block.
+		e.put(t, "ord-xr-old", v1alpha1.PhaseFailed, xr)
+		e.mach.Set("NativeVsphereVM", "default", "vm-xr", machinery.Resource{Labels: map[string]string{v1alpha1.OrderIDKey: "ord-xr-new"}})
+		if code, out := e.dismiss(t, "ord-xr-old", alice, nil); code != 200 {
+			t.Errorf("XR of another order: %d %v", code, out)
+		}
+		e.mach.Delete("NativeVsphereVM", "default", "vm-xr")
 
 		// A cluster without machinery cannot tell either.
 		e.put(t, "ord-xr-nomach", v1alpha1.PhaseFailed, xr)

@@ -9,7 +9,7 @@ require (
 	github.com/google/go-github/v84 v84.0.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.11.1
-	github.com/stuttgart-things/machinery v1.17.0
+	github.com/stuttgart-things/machinery v1.20.0
 	golang.org/x/oauth2 v0.38.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1
 	google.golang.org/grpc v1.85.0

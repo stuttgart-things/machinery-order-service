@@ -65,7 +65,7 @@ API (`apiRunnable`, every replica).
   UI. `Dismiss` (`dismiss.go`) closes a Failed/Cancelled order as `Dismissed`
   after checking itself that nothing of this order is left (files on the base
   branch by order-id annotation, own branches by `Order-Id:` trailer, open
-  PRs, any XR machinery finds until machinery#116 brings labels);
+  PRs, the XR machinery finds unless its order-id label is another order's);
   lists hide `Dismissed`
   (`Filter.Listed`) unless `phase=Dismissed`/`all=true`, the watch does not.
 - `internal/grpcapi` - gRPC API (`api/proto/order/v1`, generated code next to
