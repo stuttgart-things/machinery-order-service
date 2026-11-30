@@ -736,3 +736,124 @@ func TestEnvironmentIntake(t *testing.T) {
 		t.Errorf("labda-too: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// TestOwnerFromStatus (#50): without an owner parameter, status.owner (from
+// the XR's owner annotation) decides who of the groups sees the order; an
+// owner parameter always wins; emptied, the group loses the view.
+func TestOwnerFromStatus(t *testing.T) {
+	s := newSetup(t, true)
+	alice := s.token(t, "alice", "backstage-team-ai-personas")
+	dave := s.token(t, "dave", "backstage-team-other")
+	ctx := context.Background()
+
+	create := func(params map[string]any) string {
+		rec, out := s.do(t, "POST", "/api/v1/orders", alice, map[string]any{
+			"template": "native-vm-labda-vsphere", "managementCluster": "machinery", "parameters": params,
+		})
+		if rec.Code != 201 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return out["metadata"].(map[string]any)["name"].(string)
+	}
+	setStatusOwner := func(id, owner string) {
+		o := &v1alpha1.Order{}
+		if err := s.c.Get(ctx, client.ObjectKey{Namespace: "orders", Name: id}, o); err != nil {
+			t.Fatal(err)
+		}
+		o.Status.Owner = owner
+		if err := s.c.Status().Update(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	daveSees := func(id string) bool {
+		rec, _ := s.do(t, "GET", "/api/v1/orders/"+id, dave, nil)
+		_, out := s.do(t, "GET", "/api/v1/orders", dave, nil)
+		listed := false
+		for _, it := range out["items"].([]any) {
+			if it.(map[string]any)["metadata"].(map[string]any)["name"] == id {
+				listed = true
+			}
+		}
+		if (rec.Code == 200) != listed {
+			t.Fatalf("get %d but listed %v", rec.Code, listed)
+		}
+		return listed
+	}
+
+	noOwner := create(map[string]any{"name": "gap"})
+	if daveSees(noOwner) {
+		t.Fatal("dave sees an order without owner")
+	}
+	setStatusOwner(noOwner, "group:default/other")
+	if !daveSees(noOwner) {
+		t.Error("status.owner does not fill the gap")
+	}
+	setStatusOwner(noOwner, "")
+	if daveSees(noOwner) {
+		t.Error("dave still sees the order after status.owner was emptied")
+	}
+
+	withOwner := create(map[string]any{"name": "spec", "owner": "group:default/ai-personas"})
+	setStatusOwner(withOwner, "group:default/other")
+	if daveSees(withOwner) {
+		t.Error("status.owner overrode the owner parameter")
+	}
+}
+
+// TestWatchOwnerTakenAway (#50): a group watcher gets an order whose owner
+// it lost as DELETED (it drops it); an order merely leaving a phase filter
+// is still just not sent.
+func TestWatchOwnerTakenAway(t *testing.T) {
+	s := newSetup(t, true)
+	dave := s.token(t, "dave", "backstage-team-other")
+	ts := httptest.NewServer(s.h)
+	defer ts.Close()
+
+	next := func(query string, fire func()) (string, api.Event) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/orders/api/v1/orders/watch"+query, nil)
+		req.Header.Set("Authorization", "Bearer "+dave)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		sc := bufio.NewScanner(resp.Body)
+		sc.Scan() // ": watching orders"
+		go func() { time.Sleep(100 * time.Millisecond); fire() }()
+		for sc.Scan() {
+			if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				var e api.Event
+				if err := json.Unmarshal([]byte(data), &e); err != nil {
+					t.Fatalf("%v: %q", err, data)
+				}
+				return e.Order.Name, e
+			}
+		}
+		t.Fatal("no event")
+		return "", api.Event{}
+	}
+	ord := func(name, owner string, p v1alpha1.Phase) *v1alpha1.Order {
+		return &v1alpha1.Order{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: v1alpha1.OrderStatus{Phase: p, Owner: owner}}
+	}
+	other := "group:default/other"
+
+	// The owner is taken away: DELETED.
+	name, e := next("", func() {
+		s.srv.Hub.OnUpdate(ord("ord-lost", other, v1alpha1.PhaseReady), ord("ord-lost", "", v1alpha1.PhaseReady))
+	})
+	if name != "ord-lost" || e.Type != "DELETED" {
+		t.Errorf("owner taken away: %s %s", e.Type, name)
+	}
+
+	// Leaving a phase filter (owner unchanged) sends nothing: the next
+	// event dave gets is the one after it.
+	name, e = next("?phase=Building", func() {
+		s.srv.Hub.OnUpdate(ord("ord-phase", other, v1alpha1.PhaseBuilding), ord("ord-phase", other, v1alpha1.PhaseReady))
+		s.srv.Hub.OnUpdate(nil, ord("ord-after", other, v1alpha1.PhaseBuilding))
+	})
+	if name != "ord-after" || e.Type != "MODIFIED" {
+		t.Errorf("phase filter: %s %s", e.Type, name)
+	}
+}

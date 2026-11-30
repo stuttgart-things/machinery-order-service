@@ -312,7 +312,11 @@ func (s *Server) WatchOrders(req *orderv1.WatchOrdersRequest, stream grpc.Server
 				return status.Error(codes.Unavailable, "watch closed")
 			}
 			if !f.Match(e.Order) {
-				continue
+				if !f.Left(e) {
+					continue
+				}
+				// it left the caller's view (#50: owner taken away)
+				e = api.Event{Type: "DELETED", Order: e.Order}
 			}
 			if err := send(e.Type, e.Order); err != nil {
 				return err

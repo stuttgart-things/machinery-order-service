@@ -369,6 +369,11 @@ spec:
           status:
             description: OrderStatus is where the order stands.
             properties:
+              adoptedBy:
+                description: |-
+                  AdoptedBy is the stuttgart-things.com/adopted-by annotation of the
+                  order's XR, under the same rule as Owner.
+                type: string
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
@@ -489,7 +494,10 @@ spec:
                     type: string
                 type: object
               history:
-                description: History is the phase timeline, oldest first.
+                description: |-
+                  History is the phase timeline, oldest first. An entry that repeats
+                  the previous entry's phase is a note within that phase (the owner
+                  taken from the XR, #50), not a transition.
                 items:
                   description: PhaseTransition is one step of the order's timeline.
                   properties:
@@ -561,6 +569,14 @@ spec:
                 type: integer
               orderID:
                 description: OrderID is the order ID, the same as the Order's name.
+                type: string
+              owner:
+                description: |-
+                  Owner is the stuttgart-things.com/owner annotation of the order's XR
+                  as machinery reports it, taken only from an XR whose order-id label
+                  is this order's. It counts for visibility only when spec.rendered has
+                  no owner parameter (docs/adr/0001-order-visibility.md); removing the
+                  annotation empties it.
                 type: string
               phase:
                 description: Phase is where an order stands, across git and the live

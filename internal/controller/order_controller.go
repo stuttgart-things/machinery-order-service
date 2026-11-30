@@ -742,6 +742,7 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 	// Once the XR was Ready, its absence means it is gone, not "not yet".
 	wasReady := o.Status.Phase == v1alpha1.PhaseReady || o.Status.Phase == v1alpha1.PhaseDeleted
 	if res.Found {
+		ownerFromXR(o, res)
 		o.Status.Live = &v1alpha1.LiveStatus{
 			Found: true, Ready: res.Ready, StatusMessage: res.StatusMessage,
 			Address: res.Address, Info: res.Info, ObservedAt: &now, LastSeenAt: &now,
@@ -782,6 +783,30 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 		return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
 	}
 	return ctrl.Result{RequeueAfter: r.LivePoll}, nil
+}
+
+// ownerFromXR copies the XR's owner and adopted-by annotations into the
+// status (#50), but only from an XR whose order-id label is this order's:
+// a foreign or missing label proves nothing, and an owner grants
+// visibility (docs/adr/0001-order-visibility.md). A machinery before
+// v1.20.0 reports no labels, so nothing changes. A removed annotation
+// empties the field. A change of status.owner is noted in the history,
+// in the current phase (a note: the phase does not change).
+func ownerFromXR(o *v1alpha1.Order, res *machinery.Resource) {
+	if res.Labels[v1alpha1.OrderIDKey] != o.Name {
+		return
+	}
+	owner := res.Annotations[v1alpha1.OwnerKey]
+	o.Status.AdoptedBy = res.Annotations[v1alpha1.AdoptedByKey]
+	if owner == o.Status.Owner {
+		return
+	}
+	msg := "owner taken from the XR: " + owner
+	if owner == "" {
+		msg = "owner removed: the XR no longer carries " + v1alpha1.OwnerKey
+	}
+	o.Status.Owner = owner
+	o.Status.History = append(o.Status.History, v1alpha1.PhaseTransition{Phase: o.Status.Phase, Time: metav1.Now(), Message: msg})
 }
 
 // lookup asks machinery for the order's XR (machinery.Lookup). When the XR

@@ -472,3 +472,25 @@ func TestActionFormsShowRefusals(t *testing.T) {
 		t.Errorf("teardown refusal: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// TestTimelineOwnerNote (#50): an owner taken from the XR is a note within
+// the phase: the phase step keeps its own time and message, the note shows
+// under it, and the timeline gets no extra step.
+func TestTimelineOwnerNote(t *testing.T) {
+	o := order("ord-n", "user:default/alice", v1alpha1.PhaseReady)
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseOrdered, Time: metav1.Now()},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "NativeVsphereVM demo-vm is Ready"},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "owner taken from the XR: group:default/team-a"},
+	}
+	o.Status.Owner = "group:default/team-a"
+	h, _ := handler(t, nil, o)
+	_, d := get(t, h, "/orders/ui/orders/ord-n", nil)
+	if !strings.Contains(d, "<small>NativeVsphereVM demo-vm is Ready</small>") ||
+		!strings.Contains(d, `owner taken from the XR: group:default/team-a</small>`) || !strings.Contains(d, `class="note"`) {
+		t.Errorf("detail timeline:\n%s", d)
+	}
+	if n := strings.Count(d, "<strong>Ready</strong>"); n != 1 {
+		t.Errorf("Ready steps: %d", n)
+	}
+}
