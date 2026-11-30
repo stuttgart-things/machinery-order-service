@@ -11,6 +11,9 @@ type Event struct {
 	// Type is ADDED, MODIFIED or DELETED.
 	Type  string          `json:"type"`
 	Order *v1alpha1.Order `json:"order"`
+	// Old is the order before a MODIFIED event (nil otherwise), so a
+	// watcher can tell an order that left its filter (Filter.Left).
+	Old *v1alpha1.Order `json:"-"`
 }
 
 // Hub fans order events out to the SSE watchers. A slow watcher loses
@@ -55,7 +58,17 @@ func (h *Hub) Publish(e Event) {
 func (h *Hub) OnAdd(obj any, _ bool) { h.publish("ADDED", obj) }
 
 // OnUpdate publishes a modified order.
-func (h *Hub) OnUpdate(_, obj any) { h.publish("MODIFIED", obj) }
+func (h *Hub) OnUpdate(old, obj any) {
+	o, ok := obj.(*v1alpha1.Order)
+	if !ok {
+		return
+	}
+	e := Event{Type: "MODIFIED", Order: o.DeepCopy()}
+	if prev, ok := old.(*v1alpha1.Order); ok {
+		e.Old = prev.DeepCopy()
+	}
+	h.Publish(e)
+}
 
 // OnDelete publishes a deleted order.
 func (h *Hub) OnDelete(obj any) { h.publish("DELETED", obj) }

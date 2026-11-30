@@ -21,3 +21,16 @@ Orders already carry who placed them (`spec.requestedBy`) and for whom (`owner` 
 - A team sees its team's orders, which matches Backstage ownership (the catalog shows an order under Owned for that user or group).
 - An order without `owner` is visible only to its orderer and admins.
 - Clients that relied on seeing all orders (none known) need an admin role.
+
+## Addendum: owner from the XR (#50, 2026-11-30)
+
+An order taken over from a hand-written file (adopt, recover) can lack an `owner` parameter: `spec.rendered` is immutable, so an owner written into the file later never reached the order, and only its orderer and admins saw it.
+
+- The live sync copies the XR's `stuttgart-things.com/owner` and `stuttgart-things.com/adopted-by` annotations, as machinery reports them, into `status.owner` and `status.adoptedBy`. Git stays the source (through Flux); the service does not read git for it.
+- Only from an XR whose `stuttgart-things.com/order-id` label names this order. A foreign or missing label is ignored: an owner grants visibility, and a missing proof must not grant it (fail closed).
+- The `owner` parameter in `spec.rendered` always wins; `status.owner` only fills the gap. Visibility (list, watch, get, cancel, teardown, dismiss, UI, gRPC) reads the parameter first, then `status.owner`.
+- Removing the annotation empties `status.owner`: the group loses the view again, and a watching group gets the order as `DELETED`.
+- `status.owner` always follows the XR. A note in the timeline only comes when the change changes who sees the order: none with an `owner` parameter (it wins), none when the old and the new value are each empty or the orderer (who sees the order anyway), e.g. orderer → empty.
+- `status.owner` follows the XR only while the order follows the live XR (from the Flux apply through `Building`/`Ready`, and `Deleted` while machinery still sees it), at the live poll (`READY_POLL` once `Ready`). Before that, during and after a teardown and in final phases it keeps its last value.
+- The XR template stamps an owner on every XR (the `owner` parameter, else the orderer), so an order without `owner` parameter gets `status.owner` = its orderer, without a note.
+- An owner annotation in git is a grant of access (visibility). A change to it is reviewed in the pull request like any other change of permissions.

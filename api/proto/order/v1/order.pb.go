@@ -991,16 +991,19 @@ type Order struct {
 	RequestedByGroups []string         `protobuf:"bytes,8,rep,name=requested_by_groups,json=requestedByGroups,proto3" json:"requested_by_groups,omitempty"`
 	Reason            string           `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
 	// auto_merge_rule is the rule that allowed the auto-merge, if any.
-	AutoMergeRule string             `protobuf:"bytes,10,opt,name=auto_merge_rule,json=autoMergeRule,proto3" json:"auto_merge_rule,omitempty"`
-	Cancel        bool               `protobuf:"varint,11,opt,name=cancel,proto3" json:"cancel,omitempty"`
-	Teardown      *Teardown          `protobuf:"bytes,12,opt,name=teardown,proto3" json:"teardown,omitempty"`
-	Phase         string             `protobuf:"bytes,13,opt,name=phase,proto3" json:"phase,omitempty"`
-	Message       string             `protobuf:"bytes,14,opt,name=message,proto3" json:"message,omitempty"`
-	PullRequest   *PullRequest       `protobuf:"bytes,15,opt,name=pull_request,json=pullRequest,proto3" json:"pull_request,omitempty"`
-	XrRef         *XRRef             `protobuf:"bytes,16,opt,name=xr_ref,json=xrRef,proto3" json:"xr_ref,omitempty"`
-	Live          *Live              `protobuf:"bytes,17,opt,name=live,proto3" json:"live,omitempty"`
-	History       []*PhaseTransition `protobuf:"bytes,18,rep,name=history,proto3" json:"history,omitempty"`
-	Conditions    []*Condition       `protobuf:"bytes,19,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	AutoMergeRule string       `protobuf:"bytes,10,opt,name=auto_merge_rule,json=autoMergeRule,proto3" json:"auto_merge_rule,omitempty"`
+	Cancel        bool         `protobuf:"varint,11,opt,name=cancel,proto3" json:"cancel,omitempty"`
+	Teardown      *Teardown    `protobuf:"bytes,12,opt,name=teardown,proto3" json:"teardown,omitempty"`
+	Phase         string       `protobuf:"bytes,13,opt,name=phase,proto3" json:"phase,omitempty"`
+	Message       string       `protobuf:"bytes,14,opt,name=message,proto3" json:"message,omitempty"`
+	PullRequest   *PullRequest `protobuf:"bytes,15,opt,name=pull_request,json=pullRequest,proto3" json:"pull_request,omitempty"`
+	XrRef         *XRRef       `protobuf:"bytes,16,opt,name=xr_ref,json=xrRef,proto3" json:"xr_ref,omitempty"`
+	Live          *Live        `protobuf:"bytes,17,opt,name=live,proto3" json:"live,omitempty"`
+	// history is the phase timeline, oldest first. An entry that repeats the
+	// previous entry's phase is a note within that phase (the owner taken
+	// from the XR), not a transition.
+	History    []*PhaseTransition `protobuf:"bytes,18,rep,name=history,proto3" json:"history,omitempty"`
+	Conditions []*Condition       `protobuf:"bytes,19,rep,name=conditions,proto3" json:"conditions,omitempty"`
 	// files are the repository paths the order writes.
 	Files []string `protobuf:"bytes,20,rep,name=files,proto3" json:"files,omitempty"`
 	// rendered is only set by GetOrder.

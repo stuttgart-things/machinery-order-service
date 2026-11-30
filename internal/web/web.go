@@ -404,6 +404,9 @@ type step struct {
 	State   string // done, current, todo
 	Time    string
 	Message string
+	// Notes are history entries within the phase that did not change it
+	// (owner taken from the XR, #50), "<time> <message>".
+	Notes []string
 }
 
 var path = []v1alpha1.Phase{
@@ -419,7 +422,14 @@ var teardownPath = []v1alpha1.Phase{v1alpha1.PhaseTeardownPROpen, v1alpha1.Phase
 
 func timeline(o *v1alpha1.Order) []step {
 	seen := map[v1alpha1.Phase]v1alpha1.PhaseTransition{}
-	for _, h := range o.Status.History {
+	notes := map[v1alpha1.Phase][]string{}
+	for i, h := range o.Status.History {
+		// SetPhase never records the same phase twice in a row: an entry
+		// repeating the previous phase is a note within it.
+		if i > 0 && h.Phase == o.Status.History[i-1].Phase {
+			notes[h.Phase] = append(notes[h.Phase], h.Time.UTC().Format(time.DateTime)+" "+h.Message)
+			continue
+		}
 		seen[h.Phase] = h
 	}
 	var out []step
@@ -439,6 +449,7 @@ func timeline(o *v1alpha1.Order) []step {
 		if h, ok := seen[p]; ok {
 			s.State, s.Time, s.Message = "done", h.Time.UTC().Format(time.DateTime), h.Message
 		}
+		s.Notes = notes[p]
 		if p == o.Status.Phase {
 			s.State = "current"
 		}
@@ -446,7 +457,7 @@ func timeline(o *v1alpha1.Order) []step {
 	}
 	if o.Status.Phase.Terminal() || (o.Status.Phase == v1alpha1.PhaseDeleted && o.Spec.Teardown == nil) {
 		h := seen[o.Status.Phase]
-		out = append(out, step{Phase: o.Status.Phase, State: "current", Time: h.Time.UTC().Format(time.DateTime), Message: h.Message})
+		out = append(out, step{Phase: o.Status.Phase, State: "current", Time: h.Time.UTC().Format(time.DateTime), Message: h.Message, Notes: notes[o.Status.Phase]})
 	}
 	return out
 }

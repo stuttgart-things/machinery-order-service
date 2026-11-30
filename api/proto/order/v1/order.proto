@@ -189,6 +189,9 @@ message Order {
   PullRequest pull_request = 15;
   XRRef xr_ref = 16;
   Live live = 17;
+  // history is the phase timeline, oldest first. An entry that repeats the
+  // previous entry's phase is a note within that phase (the owner taken
+  // from the XR), not a transition.
   repeated PhaseTransition history = 18;
   repeated Condition conditions = 19;
   // files are the repository paths the order writes.

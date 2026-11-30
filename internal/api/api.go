@@ -544,20 +544,17 @@ func orNobody(s string) string {
 	return s
 }
 
-// Owner is the order's owner parameter (user:… or group:…), "" if none.
+// Owner is the order's owner (user:… or group:…), "" if none: the owner
+// parameter of the rendered order, else status.owner, taken from the XR's
+// owner annotation (#50). The parameter always wins
+// (docs/adr/0001-order-visibility.md).
 func Owner(o *v1alpha1.Order) string {
-	if rd := o.EffectiveRendered(); rd != nil && rd.Parameters != nil {
-		var p map[string]any
-		if json.Unmarshal(rd.Parameters.Raw, &p) == nil {
-			owner, _ := p["owner"].(string)
-			return owner
-		}
+	if owner := o.OwnerParameter(); owner != "" {
+		return owner
 	}
-	return ""
+	return o.Status.Owner
 }
 
-// visibleTo is the visibility part of a filter: nil when the caller sees
-// everything (auth off, admin).
 // IsAdmin reports whether the caller sees every order.
 func (s *Server) IsAdmin(c *Caller) bool {
 	return s.Auth == nil || c.ID == nil || s.Auth.Config().IsAdmin(*c.ID)
@@ -755,7 +752,7 @@ func Groups(o *v1alpha1.Order) []string {
 // Row is an order for a list, with what the summary drops.
 type Row struct {
 	Order *v1alpha1.Order
-	// Owner is the owner parameter ("" when none).
+	// Owner as Owner(o) ("" when none).
 	Owner string
 	// Groups as Groups(o).
 	Groups []string
@@ -787,6 +784,16 @@ type Filter struct {
 // the watchers (and they drop it).
 func (f Filter) Listed(o *v1alpha1.Order) bool {
 	return f.Match(o) && (f.All || f.Phase != "" || o.Status.Phase != v1alpha1.PhaseDismissed)
+}
+
+// Left reports whether a MODIFIED event takes an order out of the filter
+// because its owner changed (status.owner from the XR, #50): it matched
+// before, it does not now. A watcher gets it as DELETED, so a group that
+// lost the view drops the order. Other changes (a phase leaving a phase
+// filter) stay as they were: the event is just not sent.
+func (f Filter) Left(e Event) bool {
+	return e.Type == "MODIFIED" && e.Old != nil && Owner(e.Old) != Owner(e.Order) &&
+		f.Match(e.Old) && !f.Match(e.Order)
 }
 
 // Match reports whether o passes the filter.
@@ -977,7 +984,11 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request, f Filter, name s
 				return
 			}
 			if !f.Match(e.Order) {
-				continue
+				if !f.Left(e) {
+					continue
+				}
+				// it left the caller's view (#50: owner taken away)
+				e = Event{Type: "DELETED", Order: e.Order}
 			}
 			var data string
 			if renderEvent != nil {

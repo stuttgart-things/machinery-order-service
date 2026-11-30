@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	"encoding/json"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -470,12 +471,25 @@ type OrderStatus struct {
 	Flux *FluxStatus `json:"flux,omitempty"`
 	// +optional
 	Live *LiveStatus `json:"live,omitempty"`
-	// History is the phase timeline, oldest first.
+	// History is the phase timeline, oldest first. An entry that repeats
+	// the previous entry's phase is a note within that phase (the owner
+	// taken from the XR, #50), not a transition.
 	// +optional
 	History []PhaseTransition `json:"history,omitempty"`
 	// Teardown is the teardown's progress (spec.teardown).
 	// +optional
 	Teardown *TeardownStatus `json:"teardown,omitempty"`
+	// Owner is the stuttgart-things.com/owner annotation of the order's XR
+	// as machinery reports it, taken only from an XR whose order-id label
+	// is this order's. It counts for visibility only when spec.rendered has
+	// no owner parameter (docs/adr/0001-order-visibility.md); removing the
+	// annotation empties it.
+	// +optional
+	Owner string `json:"owner,omitempty"`
+	// AdoptedBy is the stuttgart-things.com/adopted-by annotation of the
+	// order's XR, under the same rule as Owner.
+	// +optional
+	AdoptedBy string `json:"adoptedBy,omitempty"`
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// +optional
@@ -525,4 +539,17 @@ func (o *Order) EffectiveRendered() *Rendered {
 		return o.Spec.Rendered
 	}
 	return o.Status.Rendered
+}
+
+// OwnerParameter is the owner parameter of the rendered order (user:… or
+// group:…), "" if none. It always wins over Status.Owner.
+func (o *Order) OwnerParameter() string {
+	if rd := o.EffectiveRendered(); rd != nil && rd.Parameters != nil {
+		var p map[string]any
+		if json.Unmarshal(rd.Parameters.Raw, &p) == nil {
+			owner, _ := p["owner"].(string)
+			return owner
+		}
+	}
+	return ""
 }

@@ -75,9 +75,15 @@ on the base branch.
 | `GET` | `/health`, `/ready`, `/version` | |
 
 **Visibility** ([ADR 0001](docs/adr/0001-order-visibility.md)): with auth on, a
-caller sees the orders it placed and those whose `owner` parameter is itself or
-one of its groups (from the ZITADEL project roles, as for Backstage); admins
-(`AUTH_ADMIN_ROLES`) see all. Without auth everything is visible.
+caller sees the orders it placed and those whose owner is itself or one of its
+groups (from the ZITADEL project roles, as for Backstage); admins
+(`AUTH_ADMIN_ROLES`) see all. Without auth everything is visible. The owner is
+the `owner` parameter; without one, `status.owner`: the live sync copies the
+XR's `stuttgart-things.com/owner` annotation (and `adopted-by` into
+`status.adoptedBy`) as machinery (v1.20.0 or later) reports it, only from an XR
+whose `order-id` label names this order. Removing the annotation empties
+`status.owner`. A change that changes who sees the order is a note in the
+timeline.
 
 Everything answers at the root and under `BASE_PATH` (behind sthings-portal).
 The UI has no ordering form on purpose: orders come in through the API.

@@ -176,7 +176,7 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
   </dl>
 </div>
 <h2>Timeline</h2>
-<ol class="timeline">{{range timeline .}}<li class="{{.State}}"><strong>{{.Phase}}</strong>{{with .Time}}<small>{{.}}</small>{{end}}{{with .Message}}<small>{{.}}</small>{{end}}</li>{{end}}</ol>
+<ol class="timeline">{{range timeline .}}<li class="{{.State}}"><strong>{{.Phase}}</strong>{{with .Time}}<small>{{.}}</small>{{end}}{{with .Message}}<small>{{.}}</small>{{end}}{{range .Notes}}<small class="note">{{.}}</small>{{end}}</li>{{end}}</ol>
 {{end}}
 {{if .CanCancel}}
 <h2>Cancel</h2>

@@ -44,6 +44,9 @@ type Resource struct {
 	// Labels are the object's stuttgart-things.com/* labels (machinery
 	// v1.20.0, stuttgart-things/machinery#116); nil from an older machinery.
 	Labels map[string]string
+	// Annotations are the object's stuttgart-things.com/* annotations
+	// (machinery v1.20.0); nil from an older machinery.
+	Annotations map[string]string
 }
 
 // Condition is one entry of status.conditions.
@@ -239,5 +242,6 @@ func fromStatus(st *maschinist.ResourceStatus) *Resource {
 		Info:          info,
 		Conditions:    conds,
 		Labels:        st.GetLabels(),
+		Annotations:   st.GetAnnotations(),
 	}
 }
