@@ -790,22 +790,29 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 // a foreign or missing label proves nothing, and an owner grants
 // visibility (docs/adr/0001-order-visibility.md). A machinery before
 // v1.20.0 reports no labels, so nothing changes. A removed annotation
-// empties the field. A change of status.owner is noted in the history,
-// in the current phase (a note: the phase does not change).
+// empties the field. status.owner is always set; a note in the history
+// (in the current phase: the phase does not change) only when the change
+// changes who sees the order: not with an owner parameter (it wins), and
+// not when old and new are each empty or the orderer (who sees it anyway).
 func ownerFromXR(o *v1alpha1.Order, res *machinery.Resource) {
 	if res.Labels[v1alpha1.OrderIDKey] != o.Name {
 		return
 	}
 	owner := res.Annotations[v1alpha1.OwnerKey]
 	o.Status.AdoptedBy = res.Annotations[v1alpha1.AdoptedByKey]
-	if owner == o.Status.Owner {
+	old := o.Status.Owner
+	if owner == old {
+		return
+	}
+	o.Status.Owner = owner
+	moot := func(v string) bool { return v == "" || v == o.Spec.RequestedBy }
+	if o.OwnerParameter() != "" || (moot(old) && moot(owner)) {
 		return
 	}
 	msg := "owner taken from the XR: " + owner
 	if owner == "" {
 		msg = "owner removed: the XR no longer carries " + v1alpha1.OwnerKey
 	}
-	o.Status.Owner = owner
 	o.Status.History = append(o.Status.History, v1alpha1.PhaseTransition{Phase: o.Status.Phase, Time: metav1.Now(), Message: msg})
 }
 

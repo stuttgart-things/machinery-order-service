@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	"encoding/json"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -538,4 +539,17 @@ func (o *Order) EffectiveRendered() *Rendered {
 		return o.Spec.Rendered
 	}
 	return o.Status.Rendered
+}
+
+// OwnerParameter is the owner parameter of the rendered order (user:… or
+// group:…), "" if none. It always wins over Status.Owner.
+func (o *Order) OwnerParameter() string {
+	if rd := o.EffectiveRendered(); rd != nil && rd.Parameters != nil {
+		var p map[string]any
+		if json.Unmarshal(rd.Parameters.Raw, &p) == nil {
+			owner, _ := p["owner"].(string)
+			return owner
+		}
+	}
+	return ""
 }

@@ -1,9 +1,13 @@
 package controller_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/api"
@@ -94,5 +98,62 @@ func TestOwnerFromXRSpecWins(t *testing.T) {
 	o := e.wait(t, id, "status.owner from the XR", func(o *v1alpha1.Order) bool { return o.Status.Owner == "group:default/other-team" })
 	if got := api.Owner(o); got != "group:default/spec-team" {
 		t.Errorf("Owner() = %q, want the owner parameter", got)
+	}
+	// it changes nothing about who sees the order: no note
+	if h := o.Status.History; h[len(h)-1].Phase == h[len(h)-2].Phase {
+		t.Errorf("note although the owner parameter wins: %+v", h)
+	}
+}
+
+// TestOwnerNoteOnlyWhenVisibilityChanges (#50): status.owner always
+// follows the XR, but a note only comes when it changes who sees the order:
+// orderer ↔ empty is no change (the orderer sees it anyway).
+func TestOwnerNoteOnlyWhenVisibilityChanges(t *testing.T) {
+	e := start(t)
+	e.cluster(t, false)
+	const id = "ord-000000000052"
+	ctx := context.Background()
+	o := &v1alpha1.Order{
+		ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: "default"},
+		Spec: v1alpha1.OrderSpec{
+			Template: "native-vm-labda-vsphere", RequestedBy: "user:default/alice",
+			Parameters: &runtime.RawExtension{Raw: []byte(`{"name":"note"}`)},
+			Placement:  v1alpha1.Placement{ManagementCluster: "machinery"},
+		},
+	}
+	if err := e.c.Create(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, id, "PROpen", phase(v1alpha1.PhasePROpen))
+	e.git.Merge(e.git.Pulls()[0].Number)
+	vm := func(owner string) {
+		ann := map[string]string{v1alpha1.OrderIDKey: id}
+		if owner != "" {
+			ann[v1alpha1.OwnerKey] = owner
+		}
+		e.machinery.Set("NativeVsphereVM", "default", "note-vm", machinery.Resource{Ready: true,
+			Labels: map[string]string{v1alpha1.OrderIDKey: id}, Annotations: ann})
+	}
+	vm("")
+	o = e.wait(t, id, "Ready", phase(v1alpha1.PhaseReady))
+	base := len(o.Status.History)
+
+	steps := []struct {
+		owner string
+		notes int // notes so far
+	}{
+		{"user:default/alice", 0},   // empty → orderer: no change in who sees it
+		{"", 0},                     // orderer → empty: none either
+		{"group:default/team-a", 1}, // empty → group: the group sees it
+		{"user:default/alice", 2},   // group → orderer: the group loses it
+	}
+	for _, st := range steps {
+		vm(st.owner)
+		o = e.wait(t, id, "owner "+st.owner, func(o *v1alpha1.Order) bool {
+			return o.Status.Owner == st.owner && o.Status.Live != nil
+		})
+		if got := len(o.Status.History) - base; got != st.notes {
+			t.Fatalf("owner %q: %d notes, want %d: %+v", st.owner, got, st.notes, o.Status.History[base:])
+		}
 	}
 }

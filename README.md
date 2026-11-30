@@ -82,7 +82,8 @@ the `owner` parameter; without one, `status.owner`: the live sync copies the
 XR's `stuttgart-things.com/owner` annotation (and `adopted-by` into
 `status.adoptedBy`) as machinery (v1.20.0 or later) reports it, only from an XR
 whose `order-id` label names this order. Removing the annotation empties
-`status.owner`; each change is a note in the timeline.
+`status.owner`. A change that changes who sees the order is a note in the
+timeline.
 
 Everything answers at the root and under `BASE_PATH` (behind sthings-portal).
 The UI has no ordering form on purpose: orders come in through the API.

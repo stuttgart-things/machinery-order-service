@@ -549,13 +549,8 @@ func orNobody(s string) string {
 // owner annotation (#50). The parameter always wins
 // (docs/adr/0001-order-visibility.md).
 func Owner(o *v1alpha1.Order) string {
-	if rd := o.EffectiveRendered(); rd != nil && rd.Parameters != nil {
-		var p map[string]any
-		if json.Unmarshal(rd.Parameters.Raw, &p) == nil {
-			if owner, _ := p["owner"].(string); owner != "" {
-				return owner
-			}
-		}
+	if owner := o.OwnerParameter(); owner != "" {
+		return owner
 	}
 	return o.Status.Owner
 }
