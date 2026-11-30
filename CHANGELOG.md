@@ -1,3 +1,10 @@
+## [0.17.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.17.0...v0.17.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **web:** show refusals of cancel and teardown in the detail page ([#52](https://github.com/stuttgart-things/machinery-order-service/issues/52)) ([#54](https://github.com/stuttgart-things/machinery-order-service/issues/54)) ([d38c0d9](https://github.com/stuttgart-things/machinery-order-service/commit/d38c0d9ad1d59037db341d10836d5cf12a230952)), closes [#49](https://github.com/stuttgart-things/machinery-order-service/issues/49)
+
 # [0.17.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.16.0...v0.17.0) (2026-11-29)
 
 
