@@ -146,6 +146,11 @@ var listTmpl = template.Must(template.New("list").Funcs(funcs).Parse(rowDef + ro
     </script>
 </body></html>`))
 
+// swapErrors makes an action form show a refusal: htmx 2 swaps nothing on a
+// 4xx/5xx by default, so the answer (<p class="error">, UI.after) goes into
+// the form's .result instead of the detail (#52).
+const swapErrors = `hx-on::before-swap="if (event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; event.detail.isError = false; event.detail.target = this.querySelector('.result'); }"`
+
 const detailBodyDef = `{{define "body"}}{{with .Order}}
 <div class="card">
   <dl class="grid">
@@ -175,24 +180,28 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
 {{end}}
 {{if .CanCancel}}
 <h2>Cancel</h2>
-<form hx-post="ui/orders/{{.Order.Name}}/cancel" hx-target="#detail" hx-confirm="Cancel this order? Its pull request is closed and nothing is built.">
+<form hx-post="ui/orders/{{.Order.Name}}/cancel" hx-target="#detail" hx-confirm="Cancel this order? Its pull request is closed and nothing is built."
+      ` + swapErrors + `>
   <input type="hidden" name="resourceVersion" value="{{.Order.ResourceVersion}}">
   <button class="danger" type="submit">Cancel order</button>
+  <div class="result"></div>
 </form>
 {{end}}
 {{if .CanTearDown}}
 <h2>Tear down</h2>
-<form hx-post="ui/orders/{{.Order.Name}}/teardown" hx-target="#detail" hx-confirm="Tear this order down? A delete-claim pull request removes its file; merging it deletes the object.">
+<form hx-post="ui/orders/{{.Order.Name}}/teardown" hx-target="#detail" hx-confirm="Tear this order down? A delete-claim pull request removes its file; merging it deletes the object."
+      ` + swapErrors + `>
   <input type="hidden" name="resourceVersion" value="{{.Order.ResourceVersion}}">
   <input type="text" name="reason" maxlength="500" placeholder="Reason (optional)">
   <button class="danger" type="submit">Tear down</button>
+  <div class="result"></div>
 </form>
 {{end}}
 {{if .CanDismiss}}
 <h2>Dismiss</h2>
 <p class="muted">Closes the order for good once nothing of it is left: no file on the base branch, no branch, no open pull request, no XR. The service checks that itself and says what is still there.</p>
 <form hx-post="ui/orders/{{.Order.Name}}/dismiss" hx-target="#detail" hx-confirm="Dismiss this order? It stays in the history but leaves the lists."
-      hx-on::before-swap="if (event.detail.xhr.status >= 400) { event.detail.shouldSwap = true; event.detail.isError = false; event.detail.target = this.querySelector('.result'); }">
+      ` + swapErrors + `>
   <input type="hidden" name="resourceVersion" value="{{.Order.ResourceVersion}}">
   <input type="text" name="reason" maxlength="500" placeholder="Reason (optional)">
   <button class="danger" type="submit">Dismiss</button>
