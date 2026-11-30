@@ -345,11 +345,21 @@ func TestAllOrdersByGroup(t *testing.T) {
 	}
 
 	// Not an admin: own orders and the teams' (owner), not the persona's.
-	bob := map[string]string{"X-Forwarded-User": "bob@sthings.example", "X-Forwarded-Groups": "backstage-team-platform-team"}
+	// backstage-platform maps to group:default/platform-team; it is no admin
+	// role here (AdminRoles: portal-admin).
+	bob := map[string]string{"X-Forwarded-User": "bob@sthings.example", "X-Forwarded-Groups": "backstage-platform"}
 	_, bobs := get(t, h, "/orders/ui/?scope=all", bob)
 	if !strings.Contains(bobs, "ord-ops") || !strings.Contains(bobs, "ord-platform") || strings.Contains(bobs, "ord-persona") ||
 		!strings.Contains(bobs, "Yours and your teams") || !strings.Contains(bobs, "All I may see") {
 		t.Error("non-admin all view: want own + team-owned only")
+	}
+
+	// A team role named like an explicit role group gives no group (as in
+	// sthings-backstage): it does not open the platform team's orders.
+	dave := map[string]string{"X-Forwarded-User": "dave@sthings.example", "X-Forwarded-Groups": "backstage-team-platform-team"}
+	_, daves := get(t, h, "/orders/ui/?scope=all", dave)
+	if strings.Contains(daves, "ord-platform") {
+		t.Error("backstage-team-platform-team opened the platform team's orders")
 	}
 }
 
