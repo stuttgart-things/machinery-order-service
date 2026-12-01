@@ -1,3 +1,10 @@
+## [0.19.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.19.0...v0.19.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **automerge:** only the newest run per check name counts, cancelled waits ([#59](https://github.com/stuttgart-things/machinery-order-service/issues/59)) ([#60](https://github.com/stuttgart-things/machinery-order-service/issues/60)) ([80caddd](https://github.com/stuttgart-things/machinery-order-service/commit/80caddda2a6c8202b946e37fbe5ddd77f3e07108))
+
 # [0.19.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.18.0...v0.19.0) (2026-11-30)
 
 
