@@ -48,7 +48,8 @@ The rules live in git with the cluster's other settings. Changing them is a revi
 **In the controller, while the PR is open:**
 - The rule must still exist, and the order's template and parameters must still match it. Identity is not checked again (groups come from the token at intake). A rule that was removed or narrowed stops the auto-merge, and a human decides.
 - It waits for the PR's checks on the head commit: check runs and commit statuses. `success`, `neutral` and `skipped` count as passed.
-  - Pending checks: it waits.
+  - Per check name only the newest run counts, across check suites (#59). GitHub's `filter=latest` dedupes per suite only, and a workflow that ran twice for one commit (e.g. on `opened` and on `labeled`, the second cancelling the first) leaves an old `cancelled` run next to the newer result.
+  - Pending checks: it waits. A check whose newest run was `cancelled` counts as pending (`name (cancelled)`), not as failed: a cancel says nothing about the change. In a teardown, a cancelled `Delete-XR` gets the same retry hint as a failed one.
   - Any failed check: it does not merge, the order stays `PROpen` for a human, and the condition says which check failed.
   - No checks at all after one minute: it merges. A repository without checks would otherwise never merge.
 - Merging uses the cluster's `method` and is pinned to the head SHA, so a commit pushed in between is not merged unseen.

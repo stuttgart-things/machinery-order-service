@@ -423,6 +423,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && strings.HasPrefix(rest, "commits/") && strings.HasSuffix(rest, "/check-runs"):
 		sha := strings.TrimSuffix(strings.TrimPrefix(rest, "commits/"), "/check-runs")
 		runs := []map[string]any{}
+		// ids grow in the order the checks were added, as on GitHub.
 		for i, c := range s.checks[sha] {
 			runs = append(runs, map[string]any{"id": i + 1, "name": c.Name, "status": c.Status, "conclusion": c.Conclusion})
 		}
