@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
@@ -228,5 +229,37 @@ func TestOpenTeardown(t *testing.T) {
 	var ce *delivery.ConflictError
 	if _, err := g.Open(ctx, r); !errors.As(err, &ce) {
 		t.Errorf("want a conflict, got %v", err)
+	}
+}
+
+// #59: per check name only the newest run counts, across check suites.
+func TestChecksNewestRunPerName(t *testing.T) {
+	fake, g := setup(t)
+	ctx := context.Background()
+	sha := "0123456789abcdef0123456789abcdef01234567"
+	fake.SetChecks(sha,
+		githubfake.Check{Name: "build", Status: "completed", Conclusion: "cancelled"}, // suite A, older
+		githubfake.Check{Name: "verify", Status: "completed", Conclusion: "success"},
+		githubfake.Check{Name: "build", Status: "completed", Conclusion: "skipped"}, // suite B, newer
+		githubfake.Check{Name: "lint", Status: "completed", Conclusion: "failure"},
+		githubfake.Check{Name: "lint", Status: "in_progress"}, // re-run running
+		githubfake.Check{Name: "deploy", Status: "completed", Conclusion: "success"},
+		githubfake.Check{Name: "deploy", Status: "completed", Conclusion: "cancelled"}, // newest cancelled
+	)
+	c, err := g.Checks(ctx, repoName, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Total != 4 {
+		t.Errorf("total %d, want 4 (one per name)", c.Total)
+	}
+	if len(c.Failed) != 0 {
+		t.Errorf("failed %v, want none", c.Failed)
+	}
+	if want := []string{"lint", "deploy (cancelled)"}; strings.Join(c.Pending, ",") != strings.Join(want, ",") {
+		t.Errorf("pending %v, want %v", c.Pending, want)
+	}
+	if len(c.Cancelled) != 1 || c.Cancelled[0] != "deploy" {
+		t.Errorf("cancelled %v", c.Cancelled)
 	}
 }

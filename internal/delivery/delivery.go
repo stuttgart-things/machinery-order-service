@@ -91,9 +91,12 @@ type Checks struct {
 	// Total counts the check runs and statuses.
 	Total int
 	// Pending and Failed name the runs/statuses not done or not passed
-	// (success, neutral and skipped pass).
-	Pending []string
-	Failed  []string
+	// (success, neutral and skipped pass). A check name whose newest run was
+	// cancelled is Pending as "name (cancelled)" and also in Cancelled: a
+	// cancel says nothing about the change (#59).
+	Pending   []string
+	Failed    []string
+	Cancelled []string
 }
 
 // NotMergeableError: GitHub refused the merge (conflict, head moved,
@@ -513,13 +516,20 @@ func (g *GitHub) Contains(ctx context.Context, repository, sha, head string) (bo
 	return s == "identical" || s == "ahead", nil
 }
 
-// Checks reads the check runs (latest per name) and commit statuses of sha.
+// Checks reads the check runs and commit statuses of sha. Of the check runs
+// only the newest per name counts (#59): GitHub's filter=latest dedupes per
+// check suite, and every workflow run is a suite of its own, so a workflow
+// that ran twice for one sha (e.g. on opened and on labeled, the second
+// cancelling the first) leaves a cancelled and a finished run of the same
+// name. Newest = highest id; ids grow with creation, a re-run gets a new one.
 func (g *GitHub) Checks(ctx context.Context, repository, sha string) (*Checks, error) {
 	owner, repo, err := split(repository)
 	if err != nil {
 		return nil, err
 	}
 	c := &Checks{}
+	newest := map[string]*github.CheckRun{}
+	var order []string
 	opts := &github.ListCheckRunsOptions{Filter: github.Ptr("latest"), ListOptions: github.ListOptions{PerPage: 100}}
 	for {
 		runs, resp, err := g.Client.Checks.ListCheckRunsForRef(ctx, owner, repo, sha, opts)
@@ -527,19 +537,32 @@ func (g *GitHub) Checks(ctx context.Context, repository, sha string) (*Checks, e
 			return nil, fmt.Errorf("reading check runs of %s: %w", short(sha), err)
 		}
 		for _, cr := range runs.CheckRuns {
-			c.Total++
-			switch {
-			case cr.GetStatus() != "completed":
-				c.Pending = append(c.Pending, cr.GetName())
-			case cr.GetConclusion() == "success" || cr.GetConclusion() == "neutral" || cr.GetConclusion() == "skipped":
-			default:
-				c.Failed = append(c.Failed, cr.GetName()+" ("+cr.GetConclusion()+")")
+			prev, seen := newest[cr.GetName()]
+			if !seen {
+				order = append(order, cr.GetName())
+			}
+			if !seen || cr.GetID() > prev.GetID() {
+				newest[cr.GetName()] = cr
 			}
 		}
 		if resp == nil || resp.NextPage == 0 {
 			break
 		}
 		opts.Page = resp.NextPage
+	}
+	for _, name := range order {
+		cr := newest[name]
+		c.Total++
+		switch {
+		case cr.GetStatus() != "completed":
+			c.Pending = append(c.Pending, name)
+		case cr.GetConclusion() == "success" || cr.GetConclusion() == "neutral" || cr.GetConclusion() == "skipped":
+		case cr.GetConclusion() == "cancelled":
+			c.Pending = append(c.Pending, name+" (cancelled)")
+			c.Cancelled = append(c.Cancelled, name)
+		default:
+			c.Failed = append(c.Failed, name+" ("+cr.GetConclusion()+")")
+		}
 	}
 	st, _, err := g.Client.Repositories.GetCombinedStatus(ctx, owner, repo, sha, &github.ListOptions{PerPage: 100})
 	if err != nil {

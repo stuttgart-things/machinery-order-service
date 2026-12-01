@@ -193,7 +193,12 @@ func (r *OrderReconciler) followTeardown(ctx context.Context, o *v1alpha1.Order)
 	n := d.PullRequest.Number
 	msg := fmt.Sprintf("teardown merged; waiting for delete-claim-xr.yaml (#%d) to delete %s %s", n, x.Kind, x.Name)
 	if checks, err := r.Git.Checks(ctx, d.Repository, d.CommitSHA); err == nil {
-		if failed := checkNamed(checks.Failed, DeleteXRCheck); failed != "" {
+		failed := checkNamed(checks.Failed, DeleteXRCheck)
+		if failed == "" {
+			// A cancelled delete deletes nothing either: same retry (#59).
+			failed = checkNamed(checks.Pending, DeleteXRCheck+" (cancelled)")
+		}
+		if failed != "" {
 			msg = fmt.Sprintf("delete-claim-xr.yaml failed for #%d (%s); %s %s is still there. "+
 				"Someone with repo access retries it: gh workflow run delete-claim-xr.yaml -R %s -f pr=%d",
 				n, failed, x.Kind, x.Name, d.Repository, n)

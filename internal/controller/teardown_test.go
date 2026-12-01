@@ -104,6 +104,12 @@ func TestTeardown(t *testing.T) {
 	if _, ok := e.git.File("main", xrFile+"gone.yaml"); ok {
 		t.Error("file still on main")
 	}
+	// #59: a cancelled Delete-XR deletes nothing either -> the same retry hint.
+	e.git.SetChecks(pr.HeadSHA, githubfake.Check{Name: "Delete-XR", Status: "completed", Conclusion: "cancelled"})
+	o = e.wait(t, id, "DeleteFailed (cancelled)", teardownCond("DeleteFailed"))
+	if !strings.Contains(o.Status.Message, "Delete-XR (cancelled)") {
+		t.Errorf("message %q", o.Status.Message)
+	}
 	e.git.SetChecks(pr.HeadSHA, githubfake.Check{Name: "Delete-XR", Status: "completed", Conclusion: "failure"})
 	o = e.wait(t, id, "DeleteFailed", teardownCond("DeleteFailed"))
 	if !strings.Contains(o.Status.Message, "gh workflow run delete-claim-xr.yaml -R stuttgart-things/stuttgart-things -f pr=") {

@@ -83,7 +83,19 @@ func TestAutoMerge(t *testing.T) {
 	if p := e.git.Pulls()[0]; p.Merged {
 		t.Fatal("merged with a failed check")
 	}
+	// #59: the newest run of a check cancelled -> waiting, not failed.
 	e.git.SetChecks(pr.HeadSHA,
+		githubfake.Check{Name: "validate", Status: "completed", Conclusion: "failure"},
+		githubfake.Check{Name: "validate", Status: "completed", Conclusion: "cancelled"})
+	e.wait(t, "ord-0000000000a1", "waiting on a cancelled check", autoMergeCond("Waiting", "validate (cancelled)"))
+	if p := e.git.Pulls()[0]; p.Merged {
+		t.Fatal("merged with a cancelled check")
+	}
+	// #59: an older cancelled run (another workflow run, e.g. on opened,
+	// cancelled by the one on labeled) does not block once a newer run of
+	// the same name passed; it is counted once.
+	e.git.SetChecks(pr.HeadSHA,
+		githubfake.Check{Name: "validate", Status: "completed", Conclusion: "cancelled"},
 		githubfake.Check{Name: "validate", Status: "completed", Conclusion: "success"},
 		githubfake.Check{Name: "deploy", Status: "completed", Conclusion: "skipped"})
 	o = e.wait(t, "ord-0000000000a1", "Merged", phase(v1alpha1.PhaseMerged))
