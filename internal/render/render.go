@@ -235,11 +235,49 @@ func (c *Client) render(ctx context.Context, template string, params map[string]
 	return out.Rendered, nil
 }
 
+// XRType is the XR a template declares it renders (spec.xr): every order of
+// it is one XR of this apiVersion and kind. Templates that declare none
+// leave it unknown until they are rendered.
+type XRType struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+}
+
+// DeclaredXR reads spec.xr of a ClaimTemplate as claim-machinery-api
+// serves it (list item or detail, JSON). nil without an error: the template
+// declares no XR. It is the one place the service learns a template's kind
+// before rendering (the catalog's allowedKinds filter, #51; the order file
+// name per kind, #38).
+func DeclaredXR(template []byte) (*XRType, error) {
+	var t struct {
+		Spec struct {
+			XR *XRType `json:"xr"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(template, &t); err != nil {
+		return nil, fmt.Errorf("decoding the template: %w", err)
+	}
+	return declared(t.Spec.XR)
+}
+
+// declared checks a decoded spec.xr: both fields or none.
+func declared(x *XRType) (*XRType, error) {
+	if x == nil || (x.APIVersion == "" && x.Kind == "") {
+		return nil, nil
+	}
+	if x.APIVersion == "" || x.Kind == "" {
+		return nil, fmt.Errorf("spec.xr needs apiVersion and kind, got %q/%q", x.APIVersion, x.Kind)
+	}
+	return x, nil
+}
+
 // Template is the part of a ClaimTemplate the service needs.
 type Template struct {
 	Name string
 	// Type is spec.type, e.g. xr-native-vm.
 	Type string
+	// XR is spec.xr (DeclaredXR); nil when the template declares none.
+	XR *XRType
 	// Defaults are the parameters' defaults.
 	Defaults map[string]any
 	// Identity are the parameters claim-machinery-api binds to the login
@@ -281,7 +319,8 @@ func (c *Client) Template(ctx context.Context, name, callerToken string) (*Templ
 			Name string `json:"name"`
 		} `json:"metadata"`
 		Spec struct {
-			Type       string `json:"type"`
+			Type       string  `json:"type"`
+			XR         *XRType `json:"xr"`
 			Parameters []struct {
 				Name     string `json:"name"`
 				Default  any    `json:"default"`
@@ -292,7 +331,11 @@ func (c *Client) Template(ctx context.Context, name, callerToken string) (*Templ
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&t); err != nil {
 		return nil, fmt.Errorf("claim-machinery-api: decoding template %s: %w", name, err)
 	}
-	out := &Template{Name: t.Metadata.Name, Type: t.Spec.Type, Defaults: map[string]any{}, Identity: map[string]string{}}
+	xr, err := declared(t.Spec.XR)
+	if err != nil {
+		return nil, fmt.Errorf("claim-machinery-api: template %s: %w", name, err)
+	}
+	out := &Template{Name: t.Metadata.Name, Type: t.Spec.Type, XR: xr, Defaults: map[string]any{}, Identity: map[string]string{}}
 	for _, p := range t.Spec.Parameters {
 		if p.Default != nil {
 			out.Defaults[p.Name] = p.Default
@@ -302,4 +345,78 @@ func (c *Client) Template(ctx context.Context, name, callerToken string) (*Templ
 		}
 	}
 	return out, nil
+}
+
+// ErrNoCallerToken: the catalog is read only with the caller's own token.
+var ErrNoCallerToken = errors.New("reading the templates needs the caller's bearer token")
+
+// ListTemplates reads the template list as the caller sees it
+// (GET /api/v1/claim-templates with the caller's token): claim-machinery-api
+// filters it by the caller's roles and narrows each template by its profile
+// (claim-machinery-api#154). Items come back as claim-machinery-api wrote
+// them. Unlike Render it never falls back to the service's own token: that
+// would show the service's view (ErrNoCallerToken without one).
+func (c *Client) ListTemplates(ctx context.Context, callerToken string) ([]json.RawMessage, error) {
+	raw, err := c.read(ctx, "/api/v1/claim-templates", callerToken)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("claim-machinery-api: decoding the template list: %w", err)
+	}
+	return list.Items, nil
+}
+
+// GetTemplate reads one template as the caller sees it: its effective
+// schema under the caller's profile (GET /api/v1/claim-templates/{name}),
+// only with the caller's token, like ListTemplates. A refusal is an
+// *APIError with claim-machinery-api's status.
+func (c *Client) GetTemplate(ctx context.Context, name, callerToken string) (json.RawMessage, error) {
+	return c.read(ctx, "/api/v1/claim-templates/"+url.PathEscape(name), callerToken)
+}
+
+// read GETs path with the caller's token and returns the body of a 2xx;
+// otherwise an *APIError (or a transport error).
+func (c *Client) read(ctx context.Context, path, callerToken string) (json.RawMessage, error) {
+	if callerToken == "" {
+		return nil, ErrNoCallerToken
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+callerToken)
+	hc := c.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("claim-machinery-api: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("claim-machinery-api: reading the answer: %w", err)
+	}
+	if resp.StatusCode/100 != 2 {
+		ae := &APIError{Status: resp.StatusCode}
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			ae.Message = e.Error
+		} else {
+			ae.Message = strings.TrimSpace(string(raw))
+			if len(ae.Message) > 300 {
+				ae.Message = ae.Message[:300] + "…"
+			}
+		}
+		return nil, ae
+	}
+	return raw, nil
 }

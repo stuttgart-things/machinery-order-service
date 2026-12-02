@@ -230,6 +230,26 @@ func TestServe(t *testing.T) {
 		t.Fatalf("ui: %v %v", resp, err)
 	}
 	_ = resp.Body.Close()
+
+	// the template catalog is wired to claim-machinery-api (#51), and only
+	// with a token
+	resp, err = http.Get(base + "/api/v1/templates")
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("templates without a token: %v %v", resp, err)
+	}
+	_ = resp.Body.Close()
+	req, _ := http.NewRequest(http.MethodGet, base+"/api/v1/templates/native-vm", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("template: %v %v", resp, err)
+	}
+	var tmpl map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&tmpl)
+	_ = resp.Body.Close()
+	if cs, _ := tmpl["managementClusters"].([]any); len(cs) != 1 {
+		t.Errorf("template: %v", tmpl)
+	}
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {

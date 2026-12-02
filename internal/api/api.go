@@ -11,6 +11,9 @@
 //	POST /api/v1/recover                rebuild lost Orders from git, admins (ADR 0004)
 //	POST /api/v1/adopt                  take over a hand-written XR as an order, admins (ADR 0004)
 //	GET  /api/v1/management-clusters    where orders can go
+//	GET  /api/v1/templates              the templates the caller may order, each with
+//	                                    the management clusters that take it (#51)
+//	GET  /api/v1/templates/{name}       one template's effective schema for the caller
 //	GET  /health, /ready, /version
 //
 // With AUTH_OIDC_ISSUER set, every /api/v1 endpoint needs a ZITADEL JWT
@@ -41,6 +44,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/auth"
 	"github.com/stuttgart-things/machinery-order-service/internal/automerge"
 	"github.com/stuttgart-things/machinery-order-service/internal/capabilities"
+	"github.com/stuttgart-things/machinery-order-service/internal/catalog"
 	"github.com/stuttgart-things/machinery-order-service/internal/clusterhealth"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
@@ -67,6 +71,9 @@ type Server struct {
 	// leaves it unknown. APIReader reads its token Secrets (uncached).
 	Machinery machinery.Dialer
 	APIReader client.Reader
+	// Templates reads the template catalog from claim-machinery-api with
+	// the caller's token (#51); nil turns GET /api/v1/templates off (501).
+	Templates catalog.Source
 	// Extra registers more routes under BasePath (the web UI).
 	Extra func(mux *http.ServeMux, prefix string)
 }
@@ -146,6 +153,8 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST "+p+"/api/v1/recover", s.recover)
 		mux.HandleFunc("POST "+p+"/api/v1/adopt", s.adopt)
 		mux.HandleFunc("GET "+p+"/api/v1/management-clusters", s.clusters)
+		mux.HandleFunc("GET "+p+"/api/v1/templates", s.listTemplates)
+		mux.HandleFunc("GET "+p+"/api/v1/templates/{name}", s.getTemplate)
 		mux.HandleFunc("GET "+p+"/health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 		mux.HandleFunc("GET "+p+"/ready", s.ready)
 		mux.HandleFunc("GET "+p+"/version", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, version.Info()) })

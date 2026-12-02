@@ -29,7 +29,14 @@ API (`apiRunnable`, every replica).
 - `internal/layout` - copy of claims `internal/layout` (source-path/target-path
   placement, kustomization append); keep both in sync.
 - `internal/render` - claim-machinery-api client; forwards the caller's token,
-  else the service's (`CLAIM_API_*`).
+  else the service's (`CLAIM_API_*`). `ListTemplates`/`GetTemplate` (the
+  catalog) only ever with the caller's token. `DeclaredXR` reads a template's
+  `spec.xr`, the one source of its kind before rendering (catalog; #38).
+- `internal/catalog` - template catalog (#51): `Parse` (declared XR, the
+  `management_cluster` values the caller's profile allows), `Clusters` (not
+  cordoned, profile value, allowedKinds, capabilities; not-ready clusters
+  flagged), `Decorate` (adds `managementClusters`). `internal/api/templates.go`
+  serves it (`GET /api/v1/templates[/{name}]`), gRPC `ListTemplates`/`GetTemplate`.
 - `internal/delivery` - GitHub API only (git data API: tree, commit, ref; no
   clone). Idempotent `Open` recognises its own branch/PR by the `Order-Id:`
   commit trailer; `File.Delete` removes a file (teardown). A foreign branch
