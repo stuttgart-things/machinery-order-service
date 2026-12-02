@@ -238,7 +238,9 @@ func serve(ctx context.Context) error {
 	srv := &api.Server{
 		Client: mgr.GetClient(), Namespace: ns, Auth: authn, Renderer: renderer, Hub: hub, BasePath: basePath, Git: git,
 		Machinery: dialer, APIReader: mgr.GetAPIReader(),
-		Ready: func() bool { return inf.HasSynced() },
+		// the catalog reads the service's claim-machinery-api only (#51)
+		Templates: renderer,
+		Ready:     func() bool { return inf.HasSynced() },
 	}
 	srv.Extra = (&web.UI{API: srv, BasePath: basePath}).Register
 	if err := mgr.Add(apiRunnable{srv: &http.Server{

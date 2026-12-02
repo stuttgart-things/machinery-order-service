@@ -75,6 +75,15 @@ func For(r Renderer, mc *v1alpha1.ManagementCluster) Renderer {
 	return r
 }
 
+// ClusterParam is the management_cluster parameter the service sends for
+// mc's orders: spec.render.clusterName, else the ManagementCluster's name.
+func ClusterParam(mc *v1alpha1.ManagementCluster) string {
+	if c := mc.Spec.Render.ClusterName; c != "" {
+		return c
+	}
+	return mc.Name
+}
+
 // InvalidError is an order that cannot be rendered as given (the orderer's
 // fault).
 type InvalidError struct{ Msg string }
@@ -151,11 +160,7 @@ func Parameters(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (map[string]a
 		params[ParamRequestedBy] = rb
 	}
 	params[ParamOrderID] = o.Name
-	cluster := mc.Spec.Render.ClusterName
-	if cluster == "" {
-		cluster = mc.Name
-	}
-	params[ParamManagementCluster] = cluster
+	params[ParamManagementCluster] = ClusterParam(mc)
 	if dir := strings.TrimRight(mc.Spec.GitOps.OrdersPath, "/"); dir != "" {
 		name, _ := params["name"].(string)
 		if name == "" {

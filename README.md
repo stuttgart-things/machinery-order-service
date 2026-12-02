@@ -8,6 +8,12 @@ order through git, Flux and machinery until the resource is Ready.
 Design: stuttgart-things/stuttgart-things#4296. This repository is the
 skeleton, stuttgart-things/stuttgart-things#4297.
 
+**The service is the one facade for ordering.** Clients (Backstage, the
+claims CLI) need only its URL: they read the template catalog through it
+(`GET /api/v1/templates`, [below](#template-catalog)), order, follow and tear
+down through it. claim-machinery-api stays behind it as the renderer, always
+called with the caller's own token.
+
 ```
 claims CLI / Backstage ──REST + ZITADEL token──▶ machinery-order-service (infra cluster)
    1. Order CR (Ordered), requestedBy from the token
@@ -66,6 +72,8 @@ on the base branch.
 | `POST` | `/api/v1/orders/{id}/dismiss` | `{"reason", "resourceVersion"}` optional → 200 Order in `Dismissed` (again 200 when it is already). Only `Failed` or `Cancelled` orders (409 otherwise), by whoever may see them. The service checks first that nothing of the order is left and answers 409 with what still exists, also in `fields` (`file:<path>`, `branch:<name>`, `pullRequest:<n>`, `xr:<kind>/[<namespace>/]<name>`): only what belongs to this order counts, so a later order of the same name does not block. A file of the order (`status.files`, the rendered files) on the base branch counts when one of its documents carries this order's `stuttgart-things.com/order-id` annotation, or when it carries no order-id at all or cannot be parsed; a file with only other orders' ids does not. A branch recorded in `status.delivery` or `status.teardown.delivery`, or of the name the service would have given it (also when nothing was recorded), counts when its head commit carries this order's `Order-Id:` trailer or none; another order's trailer does not. An open pull request counts with one of those own branches or with a number the order recorded. Its XR (`status.xrRef`), as machinery on the cluster sees it, counts when its `stuttgart-things.com/order-id` label is this order's or missing (also what a machinery before v1.20.0 reports); an XR of the name labelled for another order does not. 503 when machinery cannot be asked or the cluster has none (the XR is not known to be gone), 409 when the ManagementCluster is gone, 501 without GitHub access configured. Fail-safe: an order with an XR that cannot be verified (its cluster has no machinery, or its ManagementCluster was deleted) stays undismissable |
 | `POST` | `/api/v1/recover` | `{"managementCluster", "dryRun"}` (no cluster = all) → 200 `{"results": [{"managementCluster", "existing", "recovered", "skipped"}]}`. Admins only (403). Rebuilds the Orders whose CRs are gone from the order files on the base branch: same order ID, `requested-by` (else `adopted-by`) and `owner` from the file, files and pull request from the `Order-Id:` commit, phase `Recovered`. Open pull requests with an `Order-Id:` trailer are picked up too: an unmerged order starts in `PROpen`, an order with an open `delete-claim/...` PR in `TeardownPROpen`. `dryRun` creates nothing ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `POST` | `/api/v1/adopt` | `{"managementCluster", "path", "owner", "template", "parameters", "reason", "dryRun"}` → 201 (dry run 200) `{"orderID", "path", "kind", "name", "scope", "template", "owner", "added"}`. Admins only, and only where the cluster opens it: `spec.adoptKinds` (empty = off, 403) and a file in `spec.adoptPaths`. Takes over the hand-written XR in `path` as an order: a pull request `adopt/<xr>` adds only the `order-id` label and annotation, the `template` and `adopted-by` annotations and, when the file names none, `owner` (then required in the request). `template` optional (checked: its rendered XR must be of the XR's kind), else `adopted:<Kind>`. Refused: `spec.adoptExclude` of the cluster (403), a kind outside `allowedKinds`, an XR with an order-id already (409), a file in the orders directory ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
+| `GET` | `/api/v1/templates` | `{"kind": "TemplateList", "items": [...]}`: the templates the caller may order, each with `managementClusters` ([Template catalog](#template-catalog)). 401 without a bearer token |
+| `GET` | `/api/v1/templates/{name}` | one template's effective schema for the caller plus `managementClusters`. claim-machinery-api's 4xx as it is; 404 when the caller may not order it (`mayOrder: false`) or no management cluster takes it |
 | `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge"}]}`: where orders can go, whether the cluster is healthy, what it can build, and who may auto-merge what |
 | `GET` | `/ui/` | **My orders**, live through SSE |
 | `GET` | `/ui/?scope=all` | **All orders** (admins) or **All I may see** (own + the teams', ADR 0001), with orderer and group; `group=<group>` (or `-` for none) keeps one group, `sort=group` groups the rows. Group = the order's `owner`, else the orderer's groups at order time |
@@ -102,6 +110,57 @@ curl -X POST "$URL/api/v1/orders" -H "Authorization: Bearer $TOKEN" -H 'Content-
 }'
 ```
 
+### Template catalog
+
+`GET /api/v1/templates` passes claim-machinery-api's template catalog through,
+so a client needs no second URL:
+
+- **The caller's token, and only it.** The service reads the list
+  (`GET /api/v1/claim-templates`) and the detail with the caller's bearer
+  token, so claim-machinery-api's role filter (`orderRoles`) and role profiles
+  apply: each template comes as the caller's profile narrows it (its effective
+  schema, `profile`, `mayOrder`). Without a bearer token the service answers
+  401 itself and does not ask claim-machinery-api, also with auth off; it
+  never uses its own token (`CLAIM_API_*`) for the catalog, which would show
+  its own view. Nothing is cached, so nothing is shared between tokens.
+- **Templates are left as they are**, apart from one added key,
+  `managementClusters`: `[{"name", "lab", "ready", "readyMessage"}]`, the
+  clusters it can be ordered on, by name. A template without one is left
+  out of the list, and its detail is 404; so is one the caller may not order
+  (claim-machinery-api's detail serves it with `mayOrder: false`, its list
+  does not). List and detail hold the same templates.
+- **Which clusters:** every ManagementCluster that
+  - is not `cordoned`;
+  - accepts the `management_cluster` value the service sends for it
+    (`spec.render.clusterName`, else its name): where the caller's profile
+    fixes or hides the parameter (`fixed: true`) only its default, where it
+    gives an `enum` only those values; a template's own hidden default does
+    not limit, the service sends the value;
+  - takes the template's kind: the XR the template declares in `spec.xr`
+    (`{apiVersion, kind}`) must be in the cluster's `allowedKinds`, if it has
+    any, and among its capabilities (unknown or stale capabilities let it
+    through, as at the intake). A template that declares no `spec.xr` is not
+    offered on a cluster with `allowedKinds` (the intake refuses an XR it
+    cannot check, too).
+- **`ready: false`** marks a cluster whose last health check says it is not
+  ready (`readyMessage` says why): an order there is refused with 409 until
+  it is again. The cluster stays in the list; clients should show the flag
+  (and may retry later) rather than hide the cluster.
+- **One claim-machinery-api:** the catalog is read from `CLAIM_API_URL`.
+  A cluster that renders with its own (`spec.render.claimApiUrl`) is judged
+  by the service's templates and schema all the same.
+- claim-machinery-api's 4xx (401, 403, 404, …) come back as they are, 503
+  as 503, other errors and no answer as 502. A template that does not decode
+  (e.g. `spec.xr` without `kind`) is left out of the list and logged; its
+  detail is 502. `POST /api/v1/orders` is unchanged: a
+  profile's refusal (400 with `fields`) reaches the client as
+  claim-machinery-api wrote it.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "$URL/api/v1/templates"
+curl -H "Authorization: Bearer $TOKEN" "$URL/api/v1/templates/native-vm"
+```
+
 ## gRPC API
 
 `order.v1.OrderService` ([`api/proto/order/v1/order.proto`](api/proto/order/v1/order.proto))
@@ -117,6 +176,7 @@ visibility (ADR 0001), auto-merge rules (ADR 0002), teardown (ADR 0003).
 | `WatchOrders` (server stream) | `GET /api/v1/orders/watch`; `send_initial` sends the current orders and `SYNCED` first, `resource_version` resumes (orders changed after it); `order_id` + `until_phases` follows one order and ends there (Cancelled/Failed/Dismissed/deleted always end it); the initial orders leave `Dismissed` out like the list |
 | `CancelOrder`, `TeardownOrder`, `DismissOrder` | `POST /api/v1/orders/{id}/cancel`, `/teardown`, `/dismiss` |
 | `ListManagementClusters` | `GET /api/v1/management-clusters` |
+| `ListTemplates`, `GetTemplate` | `GET /api/v1/templates`, `/api/v1/templates/{name}`: the template as a `google.protobuf.Struct`, the clusters typed (`management_clusters`) |
 
 Auth as REST: the ZITADEL token in the `authorization` metadata
 (`Bearer <token>`), `requested_by` from the token. No token or a bad one:
@@ -358,5 +418,5 @@ Tests use fakes for everything outside: `internal/delivery/githubfake`
   browser login (today: the portal's forwarded user or a bearer token)
 
 Done since this list was first written: teardown after the merge as a
-delete-claim pull request ([ADR 0003](docs/adr/0003-teardown.md), v0.5.0) and the
-gRPC API ([gRPC API](#grpc-api), v0.8.0).
+delete-claim pull request ([ADR 0003](docs/adr/0003-teardown.md), v0.5.0), the
+gRPC API ([gRPC API](#grpc-api), v0.8.0) and the template catalog ([Template catalog](#template-catalog), #51).

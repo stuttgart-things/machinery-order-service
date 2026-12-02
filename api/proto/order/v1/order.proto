@@ -44,6 +44,16 @@ service OrderService {
   // ListManagementClusters lists where orders can go
   // (GET /api/v1/management-clusters).
   rpc ListManagementClusters(ListManagementClustersRequest) returns (ListManagementClustersResponse);
+  // ListTemplates lists the templates the caller may order, as
+  // claim-machinery-api serves them with the caller's token (role filter and
+  // profiles), each with the management clusters that take it
+  // (GET /api/v1/templates). Needs a bearer token, also with auth off.
+  rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse);
+  // GetTemplate returns one template's effective schema for the caller and
+  // the management clusters that take it (GET /api/v1/templates/{name}).
+  // claim-machinery-api's refusal comes back as is; NotFound also when no
+  // management cluster takes the template.
+  rpc GetTemplate(GetTemplateRequest) returns (Template);
 }
 
 message CreateOrderRequest {
@@ -150,6 +160,36 @@ message ManagementCluster {
   // allowed_kinds are the XR kinds the cluster takes orders for (`Kind` or
   // `Kind.group`); empty = every kind. Others are refused before the PR.
   repeated string allowed_kinds = 10;
+}
+
+message ListTemplatesRequest {}
+
+message ListTemplatesResponse {
+  repeated Template templates = 1;
+}
+
+message GetTemplateRequest {
+  string name = 1;
+}
+
+// Template is a template of the catalog.
+message Template {
+  string name = 1;
+  // template is the ClaimTemplate as claim-machinery-api served it to the
+  // caller (its effective schema), unchanged.
+  google.protobuf.Struct template = 2;
+  // management_clusters take orders of it; never empty.
+  repeated TemplateCluster management_clusters = 3;
+}
+
+// TemplateCluster is a management cluster a template can be ordered on.
+message TemplateCluster {
+  string name = 1;
+  string lab = 2;
+  // ready is false while the cluster's last health check says it is not
+  // ready: an order is refused until it is again. Clients should show it.
+  bool ready = 3;
+  string ready_message = 4;
 }
 
 message AutoMergeRule {

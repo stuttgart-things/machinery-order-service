@@ -36,6 +36,8 @@ const (
 	OrderService_TeardownOrder_FullMethodName          = "/order.v1.OrderService/TeardownOrder"
 	OrderService_DismissOrder_FullMethodName           = "/order.v1.OrderService/DismissOrder"
 	OrderService_ListManagementClusters_FullMethodName = "/order.v1.OrderService/ListManagementClusters"
+	OrderService_ListTemplates_FullMethodName          = "/order.v1.OrderService/ListTemplates"
+	OrderService_GetTemplate_FullMethodName            = "/order.v1.OrderService/GetTemplate"
 )
 
 // OrderServiceClient is the client API for OrderService service.
@@ -70,6 +72,16 @@ type OrderServiceClient interface {
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
 	ListManagementClusters(ctx context.Context, in *ListManagementClustersRequest, opts ...grpc.CallOption) (*ListManagementClustersResponse, error)
+	// ListTemplates lists the templates the caller may order, as
+	// claim-machinery-api serves them with the caller's token (role filter and
+	// profiles), each with the management clusters that take it
+	// (GET /api/v1/templates). Needs a bearer token, also with auth off.
+	ListTemplates(ctx context.Context, in *ListTemplatesRequest, opts ...grpc.CallOption) (*ListTemplatesResponse, error)
+	// GetTemplate returns one template's effective schema for the caller and
+	// the management clusters that take it (GET /api/v1/templates/{name}).
+	// claim-machinery-api's refusal comes back as is; NotFound also when no
+	// management cluster takes the template.
+	GetTemplate(ctx context.Context, in *GetTemplateRequest, opts ...grpc.CallOption) (*Template, error)
 }
 
 type orderServiceClient struct {
@@ -169,6 +181,26 @@ func (c *orderServiceClient) ListManagementClusters(ctx context.Context, in *Lis
 	return out, nil
 }
 
+func (c *orderServiceClient) ListTemplates(ctx context.Context, in *ListTemplatesRequest, opts ...grpc.CallOption) (*ListTemplatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTemplatesResponse)
+	err := c.cc.Invoke(ctx, OrderService_ListTemplates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orderServiceClient) GetTemplate(ctx context.Context, in *GetTemplateRequest, opts ...grpc.CallOption) (*Template, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Template)
+	err := c.cc.Invoke(ctx, OrderService_GetTemplate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // OrderServiceServer is the server API for OrderService service.
 // All implementations must embed UnimplementedOrderServiceServer
 // for forward compatibility.
@@ -201,6 +233,16 @@ type OrderServiceServer interface {
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
 	ListManagementClusters(context.Context, *ListManagementClustersRequest) (*ListManagementClustersResponse, error)
+	// ListTemplates lists the templates the caller may order, as
+	// claim-machinery-api serves them with the caller's token (role filter and
+	// profiles), each with the management clusters that take it
+	// (GET /api/v1/templates). Needs a bearer token, also with auth off.
+	ListTemplates(context.Context, *ListTemplatesRequest) (*ListTemplatesResponse, error)
+	// GetTemplate returns one template's effective schema for the caller and
+	// the management clusters that take it (GET /api/v1/templates/{name}).
+	// claim-machinery-api's refusal comes back as is; NotFound also when no
+	// management cluster takes the template.
+	GetTemplate(context.Context, *GetTemplateRequest) (*Template, error)
 	mustEmbedUnimplementedOrderServiceServer()
 }
 
@@ -234,6 +276,12 @@ func (UnimplementedOrderServiceServer) DismissOrder(context.Context, *DismissOrd
 }
 func (UnimplementedOrderServiceServer) ListManagementClusters(context.Context, *ListManagementClustersRequest) (*ListManagementClustersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListManagementClusters not implemented")
+}
+func (UnimplementedOrderServiceServer) ListTemplates(context.Context, *ListTemplatesRequest) (*ListTemplatesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTemplates not implemented")
+}
+func (UnimplementedOrderServiceServer) GetTemplate(context.Context, *GetTemplateRequest) (*Template, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTemplate not implemented")
 }
 func (UnimplementedOrderServiceServer) mustEmbedUnimplementedOrderServiceServer() {}
 func (UnimplementedOrderServiceServer) testEmbeddedByValue()                      {}
@@ -393,6 +441,42 @@ func _OrderService_ListManagementClusters_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrderService_ListTemplates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTemplatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).ListTemplates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_ListTemplates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).ListTemplates(ctx, req.(*ListTemplatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrderService_GetTemplate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTemplateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).GetTemplate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_GetTemplate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).GetTemplate(ctx, req.(*GetTemplateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // OrderService_ServiceDesc is the grpc.ServiceDesc for OrderService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -427,6 +511,14 @@ var OrderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListManagementClusters",
 			Handler:    _OrderService_ListManagementClusters_Handler,
+		},
+		{
+			MethodName: "ListTemplates",
+			Handler:    _OrderService_ListTemplates_Handler,
+		},
+		{
+			MethodName: "GetTemplate",
+			Handler:    _OrderService_GetTemplate_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
