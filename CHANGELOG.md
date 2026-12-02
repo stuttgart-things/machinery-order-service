@@ -1,3 +1,10 @@
+# [0.20.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.19.1...v0.20.0) (2026-12-02)
+
+
+### Features
+
+* **api:** template catalog through the order service (GET /api/v1/templates) ([#51](https://github.com/stuttgart-things/machinery-order-service/issues/51)) ([#61](https://github.com/stuttgart-things/machinery-order-service/issues/61)) ([bf3d5ee](https://github.com/stuttgart-things/machinery-order-service/commit/bf3d5eebfbbc4cecf5af3e206806da99bdedfe69)), closes [#38](https://github.com/stuttgart-things/machinery-order-service/issues/38)
+
 ## [0.19.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.19.0...v0.19.1) (2026-12-01)
 
 
