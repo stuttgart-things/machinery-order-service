@@ -217,7 +217,13 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   by the teardown endpoint).
   Template, placement, rendered and autoMerge are immutable.
 - **ManagementCluster** (cluster-scoped): `gitops.{repository, baseBranch,
-  ordersPath}`, `render.{clusterName, environmentConfig, claimApiUrl}`
+  ordersPath}` (an order's XR file is `<ordersPath>/<name>-<kind>.yaml`,
+  kind = the template's `spec.xr` kind in lower case, e.g.
+  `foo-nativevspherevm.yaml` and `foo-miniobucket.yaml` side by side;
+  `<name>.yaml` for a template without `spec.xr`. Orders from before keep
+  their `<name>.yaml`, and a new order is still refused when that old file
+  holds the same XR: same API group, kind and name; #38),
+  `render.{clusterName, environmentConfig, claimApiUrl}`
   (`claimApiUrl`: this cluster's own claim-machinery-api for rendering and
   templates; empty = `CLAIM_API_URL`, e.g. for a staging cluster),
   `machinery.{endpoint, insecure, tokenSecretRef}`,
