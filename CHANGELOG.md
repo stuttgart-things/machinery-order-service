@@ -1,3 +1,10 @@
+## [0.20.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.20.0...v0.20.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **intake:** the XR kind in the order's file name, a VM and a bucket of the same name side by side ([#38](https://github.com/stuttgart-things/machinery-order-service/issues/38)) ([#63](https://github.com/stuttgart-things/machinery-order-service/issues/63)) ([cba01e4](https://github.com/stuttgart-things/machinery-order-service/commit/cba01e465d3ae2535535166d44ff90f5b0050d3b))
+
 # [0.20.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.19.1...v0.20.0) (2026-12-02)
 
 
