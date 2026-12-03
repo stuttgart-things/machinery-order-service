@@ -205,20 +205,22 @@ func TestRenderStatus(t *testing.T) {
 // so a VM and a bucket of the same name do not collide; without spec.xr it
 // stays <name>.yaml. LegacyPath names the old file for the delivery check.
 func TestFileNameCarriesKind(t *testing.T) {
-	const dir = "clusters/labda/vsphere/machinery-orders-xrs/"
+	const dir = "orders/"
+	mc := cluster()
+	mc.Spec.GitOps.OrdersPath = "orders"
 	if got := intake.FileName("foo", "MinioBucket"); got != "foo-miniobucket.yaml" {
 		t.Errorf("FileName: %s", got)
 	}
 	if got := intake.FileName("foo", ""); got != "foo.yaml" {
 		t.Errorf("FileName without kind: %s", got)
 	}
-	p, err := intake.Parameters(order(t, map[string]any{"name": "foo"}), cluster(), "NativeVsphereVM")
+	p, err := intake.Parameters(order(t, map[string]any{"name": "foo"}), mc, "NativeVsphereVM")
 	if err != nil || p["source_path"] != dir+"foo-nativevspherevm.yaml" {
 		t.Errorf("params %v %v", p, err)
 	}
 
 	f := &rendertest.Fake{XR: &render.XRType{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeVsphereVM"}}
-	rd, err := intake.Render(context.Background(), f, order(t, map[string]any{"name": "foo"}), cluster(), "caller")
+	rd, err := intake.Render(context.Background(), f, order(t, map[string]any{"name": "foo"}), mc, "caller")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +235,7 @@ func TestFileNameCarriesKind(t *testing.T) {
 	}
 
 	// no spec.xr: the old name, no legacy path
-	rd, err = intake.Render(context.Background(), &rendertest.Fake{}, order(t, map[string]any{"name": "foo"}), cluster(), "caller")
+	rd, err = intake.Render(context.Background(), &rendertest.Fake{}, order(t, map[string]any{"name": "foo"}), mc, "caller")
 	if err != nil {
 		t.Fatal(err)
 	}

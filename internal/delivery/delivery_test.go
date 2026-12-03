@@ -268,7 +268,7 @@ func TestChecksNewestRunPerName(t *testing.T) {
 // name <name>.yaml holds the same XR (group, kind, name), and is not when it
 // holds another kind: a VM and a bucket named foo live side by side.
 func TestOpenLegacyPath(t *testing.T) {
-	const dir = "clusters/labda/vsphere/machinery-orders-xrs/"
+	const dir = "orders/"
 	vm := "---\napiVersion: resources.stuttgart-things.com/v1alpha1\nkind: NativeVsphereVM\nmetadata:\n  name: foo-vm\n  annotations:\n    stuttgart-things.com/source-path: %s\n"
 	bucket := "---\napiVersion: storage.stuttgart-things.com/v1alpha1\nkind: MinioBucket\nmetadata:\n  name: foo\n  annotations:\n    stuttgart-things.com/source-path: %s\n"
 	open := func(t *testing.T, legacyContent, path, content string) error {

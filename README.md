@@ -222,7 +222,10 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   `foo-nativevspherevm.yaml` and `foo-miniobucket.yaml` side by side;
   `<name>.yaml` for a template without `spec.xr`. Orders from before keep
   their `<name>.yaml`, and a new order is still refused when that old file
-  holds the same XR: same API group, kind and name; #38),
+  holds the same XR: same API group, kind and name; #38. Known gap: the
+  guard covers only that direction. A tool that still writes `<name>.yaml`
+  does not see a merged `<name>-<kind>.yaml`, so the same XR can end up in
+  two files; such a tool must check for `<name>-<kind>.yaml` itself),
   `render.{clusterName, environmentConfig, claimApiUrl}`
   (`claimApiUrl`: this cluster's own claim-machinery-api for rendering and
   templates; empty = `CLAIM_API_URL`, e.g. for a staging cluster),
