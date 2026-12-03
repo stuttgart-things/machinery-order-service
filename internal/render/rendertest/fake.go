@@ -23,26 +23,62 @@ type Fake struct {
 	Identity map[string]string
 	// Params are the parameters seen by Render, in order.
 	Params []map[string]any
+	// XR is the template's spec.xr; nil declares none.
+	XR *render.XRType
+	// TemplateTokens are the caller tokens seen by Template, in order.
+	TemplateTokens []string
+	// others are templates besides the VM, see AddTemplate.
+	others map[string]other
+}
+
+// other is a template the fake renders besides the VM.
+type other struct {
+	xr     *render.XRType
+	render func(params map[string]any) string
+}
+
+// AddTemplate makes the fake answer for template name with spec.xr xr and
+// render it with fn instead of as a VM (nil fn: as the VM); a template with
+// fn has the spec.type name, one without stays xr-native-vm.
+func (f *Fake) AddTemplate(name string, xr *render.XRType, fn func(params map[string]any) string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.others == nil {
+		f.others = map[string]other{}
+	}
+	f.others[name] = other{xr: xr, render: fn}
 }
 
 // Template returns the VM template's type and defaults.
-func (f *Fake) Template(_ context.Context, name, _ string) (*render.Template, error) {
+func (f *Fake) Template(_ context.Context, name, token string) (*render.Template, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return &render.Template{Name: name, Type: "xr-native-vm", Defaults: map[string]any{
+	f.TemplateTokens = append(f.TemplateTokens, token)
+	xr := f.XR
+	if o, ok := f.others[name]; ok {
+		if o.render != nil {
+			return &render.Template{Name: name, Type: name, XR: o.xr, Identity: f.Identity}, nil
+		}
+		xr = o.xr
+	}
+	return &render.Template{Name: name, Type: "xr-native-vm", XR: xr, Defaults: map[string]any{
 		"templateName": "labda-vsphere", "use_case": "baseos", "size": "medium",
 	}, Identity: f.Identity}, nil
 }
 
 // Render renders a VM order from params.
-func (f *Fake) Render(_ context.Context, _ string, params map[string]any, token string) (string, error) {
+func (f *Fake) Render(_ context.Context, template string, params map[string]any, token string) (string, error) {
 	f.mu.Lock()
 	f.Tokens = append(f.Tokens, token)
 	f.Params = append(f.Params, params)
 	err := f.Err
+	o, isOther := f.others[template]
 	f.mu.Unlock()
 	if err != nil {
 		return "", err
+	}
+	if isOther && o.render != nil {
+		return o.render(params), nil
 	}
 	s := func(k, def string) string {
 		if v, ok := params[k].(string); ok && v != "" {

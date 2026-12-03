@@ -139,11 +139,23 @@ func Encode(params map[string]any) (*runtime.RawExtension, error) {
 	return &runtime.RawExtension{Raw: raw}, nil
 }
 
+// FileName is the order's file in the cluster's ordersPath (#38):
+// <name>-<kind>.yaml with the kind of the XR the template declares
+// (spec.xr, lower case), so a VM and a bucket of the same name live side by
+// side; <name>.yaml when the template declares none (kind "").
+func FileName(name, kind string) string {
+	if kind == "" {
+		return name + ".yaml"
+	}
+	return name + "-" + strings.ToLower(kind) + ".yaml"
+}
+
 // Parameters are the orderer's parameters plus what the order and its
 // management cluster add: order_id, management_cluster, requested_by (from
 // spec.requestedBy) and, when the cluster names them, source_path and
-// environment_config.
-func Parameters(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (map[string]any, error) {
+// environment_config. kind is the XR kind the template declares ("" =
+// none), see FileName.
+func Parameters(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster, kind string) (map[string]any, error) {
 	params, err := UserParameters(o)
 	if err != nil {
 		return nil, err
@@ -169,7 +181,7 @@ func Parameters(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (map[string]a
 		if !dnsLabel.MatchString(name) {
 			return nil, &InvalidError{Msg: fmt.Sprintf("name %q: want lower-case letters, digits and '-', at most 50 characters", name)}
 		}
-		p := path.Join(dir, name+".yaml")
+		p := path.Join(dir, FileName(name, kind))
 		if err := layout.ValidatePath(p); err != nil {
 			return nil, &InvalidError{Msg: fmt.Sprintf("name %q: %v", name, err)}
 		}
@@ -184,21 +196,45 @@ func Parameters(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (map[string]a
 // Render renders the order for its management cluster. callerToken is the
 // orderer's bearer token ("" = the service's own).
 //
-// With the service's own token, requested_by is left out when the template
-// binds it to the login: claim-machinery-api with order auth refuses a value
-// that is not the caller's, and the caller is then the service.
+// The template is read first (with the same token) when the cluster names
+// an ordersPath, for the kind in the file name (#38), or when requested_by
+// may have to be left out: with the service's own token, requested_by is
+// left out when the template binds it to the login, because
+// claim-machinery-api with order auth refuses a value that is not the
+// caller's, and the caller is then the service.
 func Render(ctx context.Context, r Renderer, o *v1alpha1.Order, mc *v1alpha1.ManagementCluster, callerToken string) (*v1alpha1.Rendered, error) {
-	params, err := Parameters(o, mc)
-	if err != nil {
-		return nil, err
-	}
 	r = For(r, mc)
-	if _, ok := params[ParamRequestedBy]; ok && callerToken == "" {
-		tmpl, err := r.Template(ctx, o.Spec.Template, "")
+	var tmpl *render.Template
+	template := func() (*render.Template, error) {
+		if tmpl == nil {
+			t, err := r.Template(ctx, o.Spec.Template, callerToken)
+			if err != nil {
+				return nil, err
+			}
+			tmpl = t
+		}
+		return tmpl, nil
+	}
+	kind := ""
+	if mc.Spec.GitOps.OrdersPath != "" {
+		t, err := template()
 		if err != nil {
 			return nil, err
 		}
-		if tmpl.Identity[ParamRequestedBy] != "" {
+		if t.XR != nil {
+			kind = t.XR.Kind
+		}
+	}
+	params, err := Parameters(o, mc, kind)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := params[ParamRequestedBy]; ok && callerToken == "" {
+		t, err := template()
+		if err != nil {
+			return nil, err
+		}
+		if t.Identity[ParamRequestedBy] != "" {
 			delete(params, ParamRequestedBy)
 		}
 	}
@@ -312,6 +348,27 @@ type Convention struct {
 	Branch string
 	Title  string
 	Body   string
+}
+
+// LegacyPath returns the order's XR file (source_path) and where it would
+// have gone before #38, <ordersPath>/<name>.yaml, when that differs; both ""
+// when it does not (no kind in the name, or no source_path). Delivery
+// refuses the order when the legacy file holds an XR of the same kind and
+// name, as the file name alone did before.
+func LegacyPath(rd *v1alpha1.Rendered) (file, legacy string) {
+	params, err := decode(rd.Parameters)
+	if err != nil {
+		return "", ""
+	}
+	src, _ := params[ParamSourcePath].(string)
+	name, _ := params["name"].(string)
+	if src == "" || name == "" {
+		return "", ""
+	}
+	if l := path.Join(path.Dir(src), name+".yaml"); l != src {
+		return src, l
+	}
+	return "", ""
 }
 
 // ConventionFor follows the claims CLI (cmd/render_layout.go conventionFor),

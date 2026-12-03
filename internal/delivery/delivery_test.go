@@ -263,3 +263,84 @@ func TestChecksNewestRunPerName(t *testing.T) {
 		t.Errorf("cancelled %v", c.Cancelled)
 	}
 }
+
+// A file whose name carries the XR kind (#38) is taken as well when the old
+// name <name>.yaml holds the same XR (group, kind, name), and is not when it
+// holds another kind: a VM and a bucket named foo live side by side.
+func TestOpenLegacyPath(t *testing.T) {
+	const dir = "orders/"
+	vm := "---\napiVersion: resources.stuttgart-things.com/v1alpha1\nkind: NativeVsphereVM\nmetadata:\n  name: foo-vm\n  annotations:\n    stuttgart-things.com/source-path: %s\n"
+	bucket := "---\napiVersion: storage.stuttgart-things.com/v1alpha1\nkind: MinioBucket\nmetadata:\n  name: foo\n  annotations:\n    stuttgart-things.com/source-path: %s\n"
+	open := func(t *testing.T, legacyContent, path, content string) error {
+		t.Helper()
+		fake := githubfake.New("stuttgart-things", "stuttgart-things", map[string]string{
+			dir + "kustomization.yaml": kust,
+			dir + "foo.yaml":           legacyContent,
+		})
+		t.Cleanup(fake.Close)
+		g, err := delivery.New(fake.URL+"/", http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := request("ord-1")
+		r.Files = []delivery.File{{Path: path, Content: content, LegacyPath: dir + "foo.yaml"}}
+		_, err = g.Open(context.Background(), r)
+		return err
+	}
+	sprintf := func(f, p string) string { return strings.ReplaceAll(f, "%s", p) }
+
+	// the old foo.yaml is a VM: a bucket foo is fine
+	if err := open(t, sprintf(vm, dir+"foo.yaml"), dir+"foo-miniobucket.yaml", sprintf(bucket, dir+"foo-miniobucket.yaml")); err != nil {
+		t.Errorf("bucket next to an old VM file: %v", err)
+	}
+	// the old foo.yaml is the same VM: taken
+	var ce *delivery.ConflictError
+	err := open(t, sprintf(vm, dir+"foo.yaml"), dir+"foo-nativevspherevm.yaml", sprintf(vm, dir+"foo-nativevspherevm.yaml"))
+	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "foo.yaml exists already on main with the NativeVsphereVM foo-vm") {
+		t.Errorf("same VM under the old name: want a conflict, got %v", err)
+	}
+	// same kind and name, another API version of the same group: taken
+	other := strings.Replace(sprintf(vm, dir+"foo.yaml"), "v1alpha1", "v1beta1", 1)
+	if err := open(t, other, dir+"foo-nativevspherevm.yaml", sprintf(vm, dir+"foo-nativevspherevm.yaml")); !errors.As(err, &ce) {
+		t.Errorf("same group, other version: want a conflict, got %v", err)
+	}
+	// a VM of another name in the old file: fine
+	if err := open(t, strings.Replace(sprintf(vm, dir+"foo.yaml"), "foo-vm", "bar-vm", 1), dir+"foo-nativevspherevm.yaml", sprintf(vm, dir+"foo-nativevspherevm.yaml")); err != nil {
+		t.Errorf("other name in the old file: %v", err)
+	}
+}
+
+// The edges of the old-name check (#38): no old file is no conflict; an old
+// file that does not parse is no conflict either (it names no XR to collide
+// with, and the new file has its own name); a directory under the old name
+// refuses the order, as it does under the new one.
+func TestOpenLegacyPathEdges(t *testing.T) {
+	const dir = "orders/"
+	vm := "---\napiVersion: resources.stuttgart-things.com/v1alpha1\nkind: NativeVsphereVM\nmetadata:\n  name: foo-vm\n  annotations:\n    stuttgart-things.com/source-path: " + dir + "foo-nativevspherevm.yaml\n"
+	open := func(t *testing.T, tree map[string]string) error {
+		t.Helper()
+		tree[dir+"kustomization.yaml"] = kust
+		fake := githubfake.New("stuttgart-things", "stuttgart-things", tree)
+		t.Cleanup(fake.Close)
+		g, err := delivery.New(fake.URL+"/", http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := request("ord-1")
+		r.Files = []delivery.File{{Path: dir + "foo-nativevspherevm.yaml", Content: vm, LegacyPath: dir + "foo.yaml"}}
+		_, err = g.Open(context.Background(), r)
+		return err
+	}
+
+	if err := open(t, map[string]string{}); err != nil {
+		t.Errorf("no old file: %v", err)
+	}
+	if err := open(t, map[string]string{dir + "foo.yaml": "kind: [unclosed\n"}); err != nil {
+		t.Errorf("old file that does not parse: %v", err)
+	}
+	var ce *delivery.ConflictError
+	err := open(t, map[string]string{dir + "foo.yaml/x.yaml": "kind: A\n"})
+	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "foo.yaml is a directory") {
+		t.Errorf("directory under the old name: want a conflict, got %v", err)
+	}
+}

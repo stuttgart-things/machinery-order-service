@@ -16,8 +16,9 @@ type GitOps struct {
 	BaseBranch string `json:"baseBranch,omitempty"`
 	// OrdersPath is the directory the XR files go to, e.g.
 	// clusters/labda/vsphere/machinery-orders-xrs. Passed to the template as
-	// source_path = <OrdersPath>/<name>.yaml; empty leaves the template's
-	// default.
+	// source_path = <OrdersPath>/<name>-<kind>.yaml, kind = the template's
+	// spec.xr kind in lower case (<name>.yaml for a template without
+	// spec.xr); empty leaves the template's default.
 	// +optional
 	OrdersPath string `json:"ordersPath,omitempty"`
 }

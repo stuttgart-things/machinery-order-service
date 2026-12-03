@@ -40,6 +40,12 @@ type File struct {
 	// kustomization.yaml is touched.
 	Replace    bool
 	BaseSHA256 string
+	// LegacyPath is where this file would have been before the XR kind went
+	// into the file name (#38). The file is taken as well when LegacyPath
+	// exists on the base branch with an object of the same apiVersion group,
+	// kind and name as this file's XR, as the file name alone said before; a
+	// different kind there is no conflict.
+	LegacyPath string
 }
 
 // Request is one order to deliver as a pull request.
@@ -290,6 +296,53 @@ func (g *GitHub) stale(ctx context.Context, r Request, head string) (bool, error
 	return g.Contains(ctx, r.Repository, head, base.GetObject().GetSHA())
 }
 
+// checkLegacy refuses f when its LegacyPath exists at ref with an object of
+// the same apiVersion group, kind and name as f's XR (#38). No file there,
+// or one that does not parse, is no conflict: it names no XR to collide
+// with, and f has a name of its own. A directory there is a conflict, as
+// read reports it (TestOpenLegacyPathEdges).
+func (g *GitHub) checkLegacy(ctx context.Context, owner, repo string, f File, ref, baseBranch string) error {
+	if f.LegacyPath == "" || f.LegacyPath == f.Path {
+		return nil
+	}
+	exists, current, err := g.read(ctx, owner, repo, f.LegacyPath, ref)
+	if err != nil || !exists {
+		return err
+	}
+	if d, ok := sameObject(f.Content, current); ok {
+		return &ConflictError{Msg: fmt.Sprintf("%s exists already on %s with the %s %s: the name is taken", f.LegacyPath, baseBranch, d.Kind, d.Name)}
+	}
+	return nil
+}
+
+// sameObject reports the XR of content (the document naming its own file,
+// else the first) when other holds an object of the same apiVersion group,
+// kind and name. Content that does not parse is no match.
+func sameObject(content, other string) (layout.Document, bool) {
+	docs, err := layout.SplitDocuments(content)
+	if err != nil || len(docs) == 0 {
+		return layout.Document{}, false
+	}
+	xr := docs[0]
+	for _, d := range docs {
+		if d.Annotations[layout.AnnotationSourcePath] != "" {
+			xr = d
+			break
+		}
+	}
+	others, err := layout.SplitDocuments(other)
+	if err != nil {
+		return layout.Document{}, false
+	}
+	group := func(apiVersion string) string { g, _, _ := strings.Cut(apiVersion, "/"); return g }
+	for _, d := range others {
+		if d.Kind == xr.Kind && d.Name == xr.Name && group(d.APIVersion) == group(xr.APIVersion) {
+			return xr, true
+		}
+	}
+	return layout.Document{}, false
+}
+
 func (g *GitHub) label(ctx context.Context, owner, repo string, number int, labels []string) error {
 	if len(labels) == 0 {
 		return nil
@@ -339,6 +392,9 @@ func (g *GitHub) commit(ctx context.Context, owner, repo string, r Request, res 
 		case exists:
 			return &ConflictError{Msg: fmt.Sprintf("%s exists already on %s: the name is taken", f.Path, r.BaseBranch)}
 		default:
+			if err := g.checkLegacy(ctx, owner, repo, f, baseSHA, r.BaseBranch); err != nil {
+				return err
+			}
 			entries = append(entries, blob(f.Path, f.Content))
 		}
 		files = append(files, f)

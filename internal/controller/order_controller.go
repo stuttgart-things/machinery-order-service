@@ -439,10 +439,14 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		Repository: repo, BaseBranch: base, Branch: conv.Branch,
 		Title: conv.Title, Body: body, OrderID: o.Name,
 	}
+	xrFile, legacy := intake.LegacyPath(rd)
 	for _, f := range rd.Files {
 		df := delivery.File{Path: f.Path, Content: f.Content}
 		if a := o.Spec.Adopted; a != nil && f.Path == a.Path {
 			df.Replace, df.BaseSHA256 = true, a.ContentSHA256
+		}
+		if legacy != "" && f.Path == xrFile {
+			df.LegacyPath = legacy
 		}
 		req.Files = append(req.Files, df)
 	}

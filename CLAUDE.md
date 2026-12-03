@@ -26,6 +26,18 @@ API (`apiRunnable`, every replica).
   `management_cluster`, `source_path`, `environment_config`; refuses them from
   the orderer), render, XR ref, PR convention (copied from claims
   `cmd/render_layout.go` `conventionFor`: branch `vm-<name>`, create-vm title).
+  `source_path` is `<ordersPath>/<name>-<kind>.yaml` (`FileName`, kind from
+  the template's `spec.xr`, #38); `LegacyPath` names the old `<name>.yaml`,
+  which `delivery` refuses as taken only when it holds the same XR. A
+  deliberate deviation: the claims CLI picks no file name (the template's
+  `source_path` default or the caller's), and create-vm (Backstage,
+  stuttgart-things) keeps its own; a VM it wrote as `<name>.yaml` still
+  blocks a service order of the same VM through `LegacyPath`. Known gap, the
+  reverse direction: the service guards only against an old `<name>.yaml`.
+  A writer that still uses `<name>.yaml` (create-vm) does not see a merged
+  `<name>-<kind>.yaml`, so the same XR can end up in two files; such a
+  writer must check for `<name>-<kind>.yaml` itself (follow-up tracked
+  internally).
 - `internal/layout` - copy of claims `internal/layout` (source-path/target-path
   placement, kustomization append); keep both in sync.
 - `internal/render` - claim-machinery-api client; forwards the caller's token,

@@ -36,8 +36,10 @@ func TestRenderUsesClusterClaimAPI(t *testing.T) {
 	if _, err := intake.Render(context.Background(), c, order(t, map[string]any{"name": "demo"}), mc, "caller"); err != nil {
 		t.Fatal(err)
 	}
-	if global != 1 || staging != 0 {
-		t.Fatalf("without claimApiUrl: global %d staging %d calls, want 1/0", global, staging)
+	// a render is two calls: the template (its spec.xr kind names the
+	// file, #38) and the render
+	if global != 2 || staging != 0 {
+		t.Fatalf("without claimApiUrl: global %d staging %d calls, want 2/0", global, staging)
 	}
 
 	mc.Spec.Render.ClaimAPIURL = s.URL + "/"
@@ -47,8 +49,8 @@ func TestRenderUsesClusterClaimAPI(t *testing.T) {
 	if _, err := intake.For(c, mc).Template(context.Background(), "native-vm-labda-vsphere", ""); err != nil {
 		t.Fatal(err)
 	}
-	if global != 1 || staging != 2 {
-		t.Fatalf("with claimApiUrl: global %d staging %d calls, want 1/2", global, staging)
+	if global != 2 || staging != 3 {
+		t.Fatalf("with claimApiUrl: global %d staging %d calls, want 2/3", global, staging)
 	}
 	if c.BaseURL != g.URL {
 		t.Fatalf("For changed the shared client: %s", c.BaseURL)

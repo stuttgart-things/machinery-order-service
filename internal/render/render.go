@@ -208,20 +208,7 @@ func (c *Client) render(ctx context.Context, template string, params map[string]
 		return "", fmt.Errorf("claim-machinery-api: reading the answer: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
-		var e struct {
-			Error  string            `json:"error"`
-			Fields map[string]string `json:"fields"`
-		}
-		ae := &APIError{Status: resp.StatusCode}
-		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-			ae.Message, ae.Fields = e.Error, e.Fields
-		} else {
-			ae.Message = strings.TrimSpace(string(raw))
-			if len(ae.Message) > 300 {
-				ae.Message = ae.Message[:300] + "…"
-			}
-		}
-		return "", ae
+		return "", apiError(resp.StatusCode, raw)
 	}
 	var out struct {
 		Rendered string `json:"rendered"`
@@ -312,7 +299,7 @@ func (c *Client) Template(ctx context.Context, name, callerToken string) (*Templ
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 != 2 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &APIError{Status: resp.StatusCode, Message: strings.TrimSpace(string(raw))}
+		return nil, apiError(resp.StatusCode, raw)
 	}
 	var t struct {
 		Metadata struct {
@@ -404,19 +391,27 @@ func (c *Client) read(ctx context.Context, path, callerToken string) (json.RawMe
 		return nil, fmt.Errorf("claim-machinery-api: reading the answer: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
-		ae := &APIError{Status: resp.StatusCode}
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-			ae.Message = e.Error
-		} else {
-			ae.Message = strings.TrimSpace(string(raw))
-			if len(ae.Message) > 300 {
-				ae.Message = ae.Message[:300] + "…"
-			}
-		}
-		return nil, ae
+		return nil, apiError(resp.StatusCode, raw)
 	}
 	return raw, nil
+}
+
+// apiError turns a non-2xx answer into an *APIError: claim-machinery-api's
+// {"error": ..., "fields": {...}} when the body is that, else the body
+// itself (a gateway's page), cut to 300 bytes.
+func apiError(status int, raw []byte) *APIError {
+	ae := &APIError{Status: status}
+	var e struct {
+		Error  string            `json:"error"`
+		Fields map[string]string `json:"fields"`
+	}
+	if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+		ae.Message, ae.Fields = e.Error, e.Fields
+		return ae
+	}
+	ae.Message = strings.TrimSpace(string(raw))
+	if len(ae.Message) > 300 {
+		ae.Message = ae.Message[:300] + "…"
+	}
+	return ae
 }

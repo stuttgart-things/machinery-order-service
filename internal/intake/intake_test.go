@@ -3,6 +3,8 @@ package intake_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -75,18 +77,18 @@ func TestRenderAndConvention(t *testing.T) {
 func TestParametersReserved(t *testing.T) {
 	var ie *intake.InvalidError
 	for _, k := range intake.Reserved {
-		_, err := intake.Parameters(order(t, map[string]any{"name": "x", k: "y"}), cluster())
+		_, err := intake.Parameters(order(t, map[string]any{"name": "x", k: "y"}), cluster(), "")
 		if !errors.As(err, &ie) {
 			t.Errorf("%s: want InvalidError, got %v", k, err)
 		}
 	}
-	if _, err := intake.Parameters(order(t, map[string]any{}), cluster()); !errors.As(err, &ie) {
+	if _, err := intake.Parameters(order(t, map[string]any{}), cluster(), ""); !errors.As(err, &ie) {
 		t.Errorf("missing name: %v", err)
 	}
-	if _, err := intake.Parameters(order(t, map[string]any{"name": "../x"}), cluster()); !errors.As(err, &ie) {
+	if _, err := intake.Parameters(order(t, map[string]any{"name": "../x"}), cluster(), ""); !errors.As(err, &ie) {
 		t.Errorf("bad name: %v", err)
 	}
-	p, err := intake.Parameters(order(t, map[string]any{"name": "x"}), cluster())
+	p, err := intake.Parameters(order(t, map[string]any{"name": "x"}), cluster(), "")
 	if err != nil || p["management_cluster"] != "machinery" || p["order_id"] != "ord-0123456789ab" || p["source_path"] != "clusters/labda/vsphere/machinery-orders-xrs/x.yaml" {
 		t.Errorf("params %v %v", p, err)
 	}
@@ -114,18 +116,18 @@ func TestRenderRequestedBy(t *testing.T) {
 	}
 
 	// The same orderer may be given; another one is refused.
-	if _, err := intake.Parameters(order(t, map[string]any{"name": "x", "requested_by": "user:default/sthings"}), cluster()); err != nil {
+	if _, err := intake.Parameters(order(t, map[string]any{"name": "x", "requested_by": "user:default/sthings"}), cluster(), ""); err != nil {
 		t.Errorf("same requested_by: %v", err)
 	}
 	var ie *intake.InvalidError
-	if _, err := intake.Parameters(order(t, map[string]any{"name": "x", "requested_by": "user:default/other"}), cluster()); !errors.As(err, &ie) {
+	if _, err := intake.Parameters(order(t, map[string]any{"name": "x", "requested_by": "user:default/other"}), cluster(), ""); !errors.As(err, &ie) {
 		t.Errorf("other requested_by: want InvalidError, got %v", err)
 	}
 
 	// Without spec.requestedBy the service adds nothing.
 	o = order(t, map[string]any{"name": "x"})
 	o.Spec.RequestedBy = ""
-	if p, err := intake.Parameters(o, cluster()); err != nil || p["requested_by"] != nil {
+	if p, err := intake.Parameters(o, cluster(), ""); err != nil || p["requested_by"] != nil {
 		t.Errorf("params %v %v", p, err)
 	}
 }
@@ -196,5 +198,114 @@ func TestRenderStatus(t *testing.T) {
 		if status != c.status || !strings.Contains(msg, c.msg) {
 			t.Errorf("%v: %d %q, want %d %q", c.err, status, msg, c.status, c.msg)
 		}
+	}
+}
+
+// The order's file carries the kind of the XR the template declares (#38),
+// so a VM and a bucket of the same name do not collide; without spec.xr it
+// stays <name>.yaml. LegacyPath names the old file for the delivery check.
+func TestFileNameCarriesKind(t *testing.T) {
+	const dir = "orders/"
+	mc := cluster()
+	mc.Spec.GitOps.OrdersPath = "orders"
+	if got := intake.FileName("foo", "MinioBucket"); got != "foo-miniobucket.yaml" {
+		t.Errorf("FileName: %s", got)
+	}
+	if got := intake.FileName("foo", ""); got != "foo.yaml" {
+		t.Errorf("FileName without kind: %s", got)
+	}
+	p, err := intake.Parameters(order(t, map[string]any{"name": "foo"}), mc, "NativeVsphereVM")
+	if err != nil || p["source_path"] != dir+"foo-nativevspherevm.yaml" {
+		t.Errorf("params %v %v", p, err)
+	}
+
+	f := &rendertest.Fake{XR: &render.XRType{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeVsphereVM"}}
+	rd, err := intake.Render(context.Background(), f, order(t, map[string]any{"name": "foo"}), mc, "caller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := intake.Paths(rd); len(got) == 0 || got[0] != dir+"foo-nativevspherevm.yaml" {
+		t.Errorf("paths %v", got)
+	}
+	if len(f.TemplateTokens) != 1 || f.TemplateTokens[0] != "caller" {
+		t.Errorf("template read with %v, want once with the caller's token", f.TemplateTokens)
+	}
+	if file, legacy := intake.LegacyPath(rd); file != dir+"foo-nativevspherevm.yaml" || legacy != dir+"foo.yaml" {
+		t.Errorf("LegacyPath: %q %q", file, legacy)
+	}
+
+	// no spec.xr: the old name, no legacy path
+	rd, err = intake.Render(context.Background(), &rendertest.Fake{}, order(t, map[string]any{"name": "foo"}), mc, "caller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := intake.Paths(rd); len(got) == 0 || got[0] != dir+"foo.yaml" {
+		t.Errorf("paths without spec.xr %v", got)
+	}
+	if file, legacy := intake.LegacyPath(rd); file != "" || legacy != "" {
+		t.Errorf("LegacyPath without spec.xr: %q %q", file, legacy)
+	}
+}
+
+// requested_by set by the orderer (no spec.requestedBy) and no ordersPath:
+// the template is still read to see whether it binds requested_by.
+func TestRenderRequestedByWithoutOrdersPath(t *testing.T) {
+	f := &rendertest.Fake{Identity: map[string]string{"requested_by": "user"}}
+	mc := cluster()
+	mc.Spec.GitOps.OrdersPath = ""
+	o := order(t, map[string]any{"name": "foo", "requested_by": "user:default/x"})
+	o.Spec.RequestedBy = ""
+	if _, err := intake.Render(context.Background(), f, o, mc, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.Params[0]["requested_by"]; ok || len(f.TemplateTokens) != 1 {
+		t.Errorf("params %v, template reads %d", f.Params[0], len(f.TemplateTokens))
+	}
+}
+
+// The template read before the render (#38) is the first call with the
+// orderer's token: its refusal reaches the client as claim-machinery-api's
+// status, message and fields, not as raw JSON, and nothing is rendered.
+func TestRenderTemplateRefused(t *testing.T) {
+	var renders int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			renders++
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/claim-templates/secret":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"template secret: not allowed for this caller"}`))
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid parameters","fields":{"profile":"unknown"}}`))
+		}
+	}))
+	defer srv.Close()
+	c := &render.Client{BaseURL: srv.URL}
+
+	for _, tc := range []struct {
+		template string
+		status   int
+		msg      string
+		fields   map[string]string
+	}{
+		{"secret", 403, "template secret: not allowed for this caller", nil},
+		{"bad", 400, "invalid parameters", map[string]string{"profile": "unknown"}},
+	} {
+		o := order(t, map[string]any{"name": "foo"})
+		o.Spec.Template = tc.template
+		_, err := intake.Render(context.Background(), c, o, cluster(), "caller")
+		if err == nil {
+			t.Fatalf("%s: rendered", tc.template)
+		}
+		status, msg, fields := intake.RenderStatus(err, tc.template)
+		if status != tc.status || msg != tc.msg || len(fields) != len(tc.fields) || fields["profile"] != tc.fields["profile"] {
+			t.Errorf("%s: %d %q %v, want %d %q %v", tc.template, status, msg, fields, tc.status, tc.msg, tc.fields)
+		}
+	}
+	if renders != 0 {
+		t.Errorf("%d renders after a refused template read", renders)
 	}
 }
