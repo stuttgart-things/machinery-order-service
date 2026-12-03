@@ -76,6 +76,41 @@ func TestTemplate(t *testing.T) {
 	}
 }
 
+// TestTemplateError: Template reads claim-machinery-api's error body like
+// Render, so a refusal of the caller's token (#38 makes the template read
+// the first call with it) is the message, not raw JSON.
+func TestTemplateError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/claim-templates/secret":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"template secret: not allowed for this caller"}`))
+		case "/api/v1/claim-templates/bad":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid parameters","fields":{"profile":"unknown"}}`))
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("<html>bad gateway</html>"))
+		}
+	}))
+	defer srv.Close()
+	c := &render.Client{BaseURL: srv.URL}
+
+	_, err := c.Template(context.Background(), "secret", "caller")
+	var ae *render.APIError
+	if !errors.As(err, &ae) || ae.Status != 403 || ae.Message != "template secret: not allowed for this caller" || !render.IsCallerError(err) {
+		t.Errorf("want a 403 with the message, got %v", err)
+	}
+	_, err = c.Template(context.Background(), "bad", "caller")
+	if !errors.As(err, &ae) || ae.Status != 400 || ae.Message != "invalid parameters" || ae.Fields["profile"] != "unknown" {
+		t.Errorf("want a 400 with fields, got %v", err)
+	}
+	_, err = c.Template(context.Background(), "other", "caller")
+	if !errors.As(err, &ae) || ae.Status != 502 || ae.Message != "<html>bad gateway</html>" || !render.IsUnavailable(err) {
+		t.Errorf("want a 502 with the body, got %v", err)
+	}
+}
+
 // TestRenderRetry (#44): one retry when claim-machinery-api is unavailable
 // (a cold render can outlast the gateway's timeout), none for the
 // caller's errors.

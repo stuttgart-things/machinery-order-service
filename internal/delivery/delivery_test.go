@@ -309,3 +309,38 @@ func TestOpenLegacyPath(t *testing.T) {
 		t.Errorf("other name in the old file: %v", err)
 	}
 }
+
+// The edges of the old-name check (#38): no old file is no conflict; an old
+// file that does not parse is no conflict either (it names no XR to collide
+// with, and the new file has its own name); a directory under the old name
+// refuses the order, as it does under the new one.
+func TestOpenLegacyPathEdges(t *testing.T) {
+	const dir = "orders/"
+	vm := "---\napiVersion: resources.stuttgart-things.com/v1alpha1\nkind: NativeVsphereVM\nmetadata:\n  name: foo-vm\n  annotations:\n    stuttgart-things.com/source-path: " + dir + "foo-nativevspherevm.yaml\n"
+	open := func(t *testing.T, tree map[string]string) error {
+		t.Helper()
+		tree[dir+"kustomization.yaml"] = kust
+		fake := githubfake.New("stuttgart-things", "stuttgart-things", tree)
+		t.Cleanup(fake.Close)
+		g, err := delivery.New(fake.URL+"/", http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := request("ord-1")
+		r.Files = []delivery.File{{Path: dir + "foo-nativevspherevm.yaml", Content: vm, LegacyPath: dir + "foo.yaml"}}
+		_, err = g.Open(context.Background(), r)
+		return err
+	}
+
+	if err := open(t, map[string]string{}); err != nil {
+		t.Errorf("no old file: %v", err)
+	}
+	if err := open(t, map[string]string{dir + "foo.yaml": "kind: [unclosed\n"}); err != nil {
+		t.Errorf("old file that does not parse: %v", err)
+	}
+	var ce *delivery.ConflictError
+	err := open(t, map[string]string{dir + "foo.yaml/x.yaml": "kind: A\n"})
+	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "foo.yaml is a directory") {
+		t.Errorf("directory under the old name: want a conflict, got %v", err)
+	}
+}

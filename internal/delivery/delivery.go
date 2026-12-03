@@ -297,7 +297,10 @@ func (g *GitHub) stale(ctx context.Context, r Request, head string) (bool, error
 }
 
 // checkLegacy refuses f when its LegacyPath exists at ref with an object of
-// the same apiVersion group, kind and name as f's XR (#38).
+// the same apiVersion group, kind and name as f's XR (#38). No file there,
+// or one that does not parse, is no conflict: it names no XR to collide
+// with, and f has a name of its own. A directory there is a conflict, as
+// read reports it (TestOpenLegacyPathEdges).
 func (g *GitHub) checkLegacy(ctx context.Context, owner, repo string, f File, ref, baseBranch string) error {
 	if f.LegacyPath == "" || f.LegacyPath == f.Path {
 		return nil

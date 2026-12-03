@@ -3,6 +3,8 @@ package intake_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -256,5 +258,52 @@ func TestRenderRequestedByWithoutOrdersPath(t *testing.T) {
 	}
 	if _, ok := f.Params[0]["requested_by"]; ok || len(f.TemplateTokens) != 1 {
 		t.Errorf("params %v, template reads %d", f.Params[0], len(f.TemplateTokens))
+	}
+}
+
+// The template read before the render (#38) is the first call with the
+// orderer's token: its refusal reaches the client as claim-machinery-api's
+// status, message and fields, not as raw JSON, and nothing is rendered.
+func TestRenderTemplateRefused(t *testing.T) {
+	var renders int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			renders++
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/claim-templates/secret":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"template secret: not allowed for this caller"}`))
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid parameters","fields":{"profile":"unknown"}}`))
+		}
+	}))
+	defer srv.Close()
+	c := &render.Client{BaseURL: srv.URL}
+
+	for _, tc := range []struct {
+		template string
+		status   int
+		msg      string
+		fields   map[string]string
+	}{
+		{"secret", 403, "template secret: not allowed for this caller", nil},
+		{"bad", 400, "invalid parameters", map[string]string{"profile": "unknown"}},
+	} {
+		o := order(t, map[string]any{"name": "foo"})
+		o.Spec.Template = tc.template
+		_, err := intake.Render(context.Background(), c, o, cluster(), "caller")
+		if err == nil {
+			t.Fatalf("%s: rendered", tc.template)
+		}
+		status, msg, fields := intake.RenderStatus(err, tc.template)
+		if status != tc.status || msg != tc.msg || len(fields) != len(tc.fields) || fields["profile"] != tc.fields["profile"] {
+			t.Errorf("%s: %d %q %v, want %d %q %v", tc.template, status, msg, fields, tc.status, tc.msg, tc.fields)
+		}
+	}
+	if renders != 0 {
+		t.Errorf("%d renders after a refused template read", renders)
 	}
 }
