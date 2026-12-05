@@ -1,3 +1,10 @@
+# [0.21.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.20.1...v0.21.0) (2026-12-05)
+
+
+### Features
+
+* **placement:** the service places orders that name no management cluster ([#66](https://github.com/stuttgart-things/machinery-order-service/issues/66)) ([#68](https://github.com/stuttgart-things/machinery-order-service/issues/68)) ([6c9e987](https://github.com/stuttgart-things/machinery-order-service/commit/6c9e9876e63dbda81cec66f0e19fbb041524a624))
+
 ## [0.20.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.20.0...v0.20.1) (2026-12-03)
 
 
