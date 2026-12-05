@@ -102,12 +102,21 @@ const (
 	DeliveryPullRequest DeliveryMode = "pullRequest"
 )
 
+// PlacedByService is Placement.PlacedBy of an order the service placed.
+const PlacedByService = "service"
+
 // Placement says where an order goes.
 type Placement struct {
 	// ManagementCluster is the name of the ManagementCluster that applies the
 	// order. The first version knows pinned placement only, so it is required.
 	// +kubebuilder:validation:MinLength=1
 	ManagementCluster string `json:"managementCluster"`
+	// PlacedBy is "service" when the orderer named no management cluster
+	// and the service chose it (docs/adr/0005-placement.md); empty when the
+	// orderer named it.
+	// +kubebuilder:validation:Enum=service
+	// +optional
+	PlacedBy string `json:"placedBy,omitempty"`
 	// InfraTarget is the infrastructure the order lands on (later, with the
 	// scheduler); informational for now.
 	// +optional

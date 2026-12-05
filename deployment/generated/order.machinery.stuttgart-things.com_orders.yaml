@@ -160,6 +160,14 @@ spec:
                       order. The first version knows pinned placement only, so it is required.
                     minLength: 1
                     type: string
+                  placedBy:
+                    description: |-
+                      PlacedBy is "service" when the orderer named no management cluster
+                      and the service chose it (docs/adr/0005-placement.md); empty when the
+                      orderer named it.
+                    enum:
+                    - service
+                    type: string
                 required:
                 - managementCluster
                 type: object
@@ -610,6 +618,14 @@ spec:
                       ManagementCluster is the name of the ManagementCluster that applies the
                       order. The first version knows pinned placement only, so it is required.
                     minLength: 1
+                    type: string
+                  placedBy:
+                    description: |-
+                      PlacedBy is "service" when the orderer named no management cluster
+                      and the service chose it (docs/adr/0005-placement.md); empty when the
+                      orderer named it.
+                    enum:
+                    - service
                     type: string
                 required:
                 - managementCluster

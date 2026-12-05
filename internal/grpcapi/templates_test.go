@@ -52,6 +52,9 @@ func TestTemplates(t *testing.T) {
 		!tm.GetManagementClusters()[0].GetReady() || tm.GetTemplate().GetFields()["spec"] == nil {
 		t.Errorf("developer's template: %v", tm)
 	}
+	if p := tm.GetPlacement(); p.GetManagementCluster() != "machinery" || p.GetReason() == "" {
+		t.Errorf("developer's placement: %v", p)
+	}
 	got, err = s.oc.ListTemplates(as(admin), &orderv1.ListTemplatesRequest{})
 	if err != nil || len(got.GetTemplates()) != 2 {
 		t.Fatalf("admin: %v %v", err, got)

@@ -371,6 +371,11 @@ func (in *ManagementClusterSpec) DeepCopyInto(out *ManagementClusterSpec) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.OrderRoles != nil {
+		in, out := &in.OrderRoles, &out.OrderRoles
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.AdoptKinds != nil {
 		in, out := &in.AdoptKinds, &out.AdoptKinds
 		*out = make([]string, len(*in))

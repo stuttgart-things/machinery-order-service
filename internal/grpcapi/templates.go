@@ -47,10 +47,12 @@ func toTemplate(en *api.TemplateEntry) (*orderv1.Template, error) {
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "claim-machinery-api: converting the template: "+err.Error())
 	}
-	t := &orderv1.Template{Name: en.Name, Template: st}
+	t := &orderv1.Template{Name: en.Name, Template: st, Placement: &orderv1.Placement{
+		ManagementCluster: en.Placement.ManagementCluster, Reason: en.Placement.Reason,
+	}}
 	for _, c := range en.Clusters {
 		t.ManagementClusters = append(t.ManagementClusters, &orderv1.TemplateCluster{
-			Name: c.Name, Lab: c.Lab, Ready: c.Ready, ReadyMessage: c.ReadyMessage,
+			Name: c.Name, Lab: c.Lab, Ready: c.Ready, ReadyMessage: c.ReadyMessage, PlacementPriority: c.PlacementPriority,
 		})
 	}
 	return t, nil

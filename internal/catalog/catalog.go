@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
@@ -47,6 +48,10 @@ type Cluster struct {
 	// is again. Clients should show it rather than hide the cluster.
 	Ready        bool   `json:"ready"`
 	ReadyMessage string `json:"readyMessage,omitempty"`
+	// PlacementPriority is the cluster's spec.placementPriority: the
+	// service places an order that names no cluster on the ready one with
+	// the highest, then by name (docs/adr/0005-placement.md).
+	PlacementPriority int32 `json:"placementPriority,omitempty"`
 }
 
 // Template is what the catalog reads of a template: its name, the XR it
@@ -125,10 +130,12 @@ func Parse(raw []byte) (*Template, error) {
 //     template that declares no XR is not ordered on a cluster with
 //     allowedKinds (the intake refuses an XR it cannot check, too);
 //   - the declared XR is one the cluster can build (capabilities.Check:
-//     unknown or stale capabilities let it through, as at the intake).
+//     unknown or stale capabilities let it through, as at the intake);
+//   - it is open to the caller (open; nil = every cluster): an admin, or
+//     no spec.orderRoles, or one of them (docs/adr/0005-placement.md).
 //
 // A cluster that is not ready stays in the list with Ready false.
-func Clusters(t *Template, mcs []v1alpha1.ManagementCluster, now time.Time) []Cluster {
+func Clusters(t *Template, mcs []v1alpha1.ManagementCluster, now time.Time, open func(*v1alpha1.ManagementCluster) bool) []Cluster {
 	out := []Cluster{}
 	if t.NotOrderable {
 		return out
@@ -136,6 +143,9 @@ func Clusters(t *Template, mcs []v1alpha1.ManagementCluster, now time.Time) []Cl
 	for i := range mcs {
 		mc := &mcs[i]
 		if mc.Spec.Cordoned {
+			continue
+		}
+		if open != nil && !open(mc) {
 			continue
 		}
 		if t.ClusterValues != nil && !slices.Contains(t.ClusterValues, intake.ClusterParam(mc)) {
@@ -151,7 +161,7 @@ func Clusters(t *Template, mcs []v1alpha1.ManagementCluster, now time.Time) []Cl
 				continue
 			}
 		}
-		c := Cluster{Name: mc.Name, Lab: mc.Spec.Lab, Ready: true}
+		c := Cluster{Name: mc.Name, Lab: mc.Spec.Lab, Ready: true, PlacementPriority: mc.Spec.PlacementPriority}
 		if blocked, why := clusterhealth.Blocking(mc, now); blocked {
 			c.Ready, c.ReadyMessage = false, why
 		}
@@ -161,13 +171,74 @@ func Clusters(t *Template, mcs []v1alpha1.ManagementCluster, now time.Time) []Cl
 	return out
 }
 
-// Field is the key the catalog adds to every template.
+// Placement is where the service would place an order of a template for
+// the caller when the order names no management cluster
+// (docs/adr/0005-placement.md). ManagementCluster is empty when no cluster
+// is a candidate now; Reason says why either way.
+type Placement struct {
+	ManagementCluster string `json:"managementCluster,omitempty"`
+	Reason            string `json:"reason"`
+}
+
+// What names what t orders in a placement reason: its declared kind, else
+// the template.
+func (t *Template) What() string {
+	if t.XR != nil {
+		return t.XR.Kind
+	}
+	return "template " + t.Name
+}
+
+// Place picks the management cluster for an order of t among cs (Clusters
+// for the caller): the ready ones, the highest PlacementPriority first,
+// then by name. A placement without a cluster when none is ready.
+func Place(t *Template, cs []Cluster) Placement {
+	var ready, down []Cluster
+	for _, c := range cs {
+		if c.Ready {
+			ready = append(ready, c)
+		} else {
+			down = append(down, c)
+		}
+	}
+	if len(ready) == 0 {
+		why := fmt.Sprintf("no management cluster accepts %s for your roles", t.What())
+		if len(down) > 0 {
+			names := make([]string, 0, len(down))
+			for _, c := range down {
+				names = append(names, c.Name)
+			}
+			why += fmt.Sprintf(" (not ready: %s)", strings.Join(names, ", "))
+		}
+		return Placement{Reason: why}
+	}
+	sort.SliceStable(ready, func(i, j int) bool {
+		if ready[i].PlacementPriority != ready[j].PlacementPriority {
+			return ready[i].PlacementPriority > ready[j].PlacementPriority
+		}
+		return ready[i].Name < ready[j].Name
+	})
+	best := ready[0]
+	if len(ready) == 1 {
+		return Placement{ManagementCluster: best.Name, Reason: fmt.Sprintf("the only ready management cluster that takes %s for you", t.What())}
+	}
+	why := fmt.Sprintf("placementPriority %d, the highest of %d ready management clusters that take %s for you", best.PlacementPriority, len(ready), t.What())
+	if ready[1].PlacementPriority == best.PlacementPriority {
+		why += "; the first by name among those with this priority"
+	}
+	return Placement{ManagementCluster: best.Name, Reason: why}
+}
+
+// Field is the key the catalog adds to every template: the clusters.
 const Field = "managementClusters"
 
-// Decorate returns the template with Field set to cs; every other value
-// stays as claim-machinery-api wrote it (the top-level keys come back
-// sorted).
-func Decorate(raw []byte, cs []Cluster) (json.RawMessage, error) {
+// PlacementField is the key of the template's Placement.
+const PlacementField = "placement"
+
+// Decorate returns the template with Field set to cs and PlacementField to
+// p (left out when nil); every other value stays as claim-machinery-api
+// wrote it (the top-level keys come back sorted).
+func Decorate(raw []byte, cs []Cluster, p *Placement) (json.RawMessage, error) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("decoding the template: %w", err)
@@ -177,5 +248,11 @@ func Decorate(raw []byte, cs []Cluster) (json.RawMessage, error) {
 		return nil, err
 	}
 	m[Field] = b
+	if p != nil {
+		if b, err = json.Marshal(p); err != nil {
+			return nil, err
+		}
+		m[PlacementField] = b
+	}
 	return json.Marshal(m)
 }

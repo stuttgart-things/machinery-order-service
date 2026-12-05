@@ -15,12 +15,15 @@ import (
 )
 
 // TemplateEntry is a template of the catalog (#51): as claim-machinery-api
-// served it to the caller, and the management clusters it can be ordered
-// on (catalog.Clusters, never empty).
+// served it to the caller, the management clusters the caller can order it
+// on (catalog.Clusters, never empty), and where the service would place an
+// order of it that names no cluster (catalog.Place,
+// docs/adr/0005-placement.md).
 type TemplateEntry struct {
-	Name     string
-	Template json.RawMessage
-	Clusters []catalog.Cluster
+	Name      string
+	Template  json.RawMessage
+	Clusters  []catalog.Cluster
+	Placement catalog.Placement
 }
 
 // TemplateList is the body of GET /api/v1/templates.
@@ -89,8 +92,8 @@ func (s *Server) ListTemplates(ctx context.Context, c *Caller) (int, []TemplateE
 		}
 		// claim-machinery-api's list holds only orderable templates;
 		// Clusters leaves out a NotOrderable one all the same
-		if cs := catalog.Clusters(t, mcs.Items, now); len(cs) > 0 {
-			out = append(out, TemplateEntry{Name: t.Name, Template: raw, Clusters: cs})
+		if cs := catalog.Clusters(t, mcs.Items, now, s.OpenTo(c)); len(cs) > 0 {
+			out = append(out, TemplateEntry{Name: t.Name, Template: raw, Clusters: cs, Placement: catalog.Place(t, cs)})
 		}
 	}
 	return http.StatusOK, out, ErrorResponse{}
@@ -120,7 +123,7 @@ func (s *Server) GetTemplate(ctx context.Context, c *Caller, name string) (int, 
 	if err := s.Client.List(ctx, &mcs); err != nil {
 		return http.StatusInternalServerError, nil, ErrorResponse{Error: err.Error()}
 	}
-	cs := catalog.Clusters(t, mcs.Items, time.Now())
+	cs := catalog.Clusters(t, mcs.Items, time.Now(), s.OpenTo(c))
 	if len(cs) == 0 {
 		why := "no management cluster takes it for you"
 		if t.NotOrderable {
@@ -128,7 +131,7 @@ func (s *Server) GetTemplate(ctx context.Context, c *Caller, name string) (int, 
 		}
 		return http.StatusNotFound, nil, ErrorResponse{Error: fmt.Sprintf("template %q: %s", name, why)}
 	}
-	return http.StatusOK, &TemplateEntry{Name: t.Name, Template: raw, Clusters: cs}, ErrorResponse{}
+	return http.StatusOK, &TemplateEntry{Name: t.Name, Template: raw, Clusters: cs, Placement: catalog.Place(t, cs)}, ErrorResponse{}
 }
 
 func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +146,7 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	list := TemplateList{Kind: "TemplateList", Items: make([]json.RawMessage, 0, len(entries))}
 	for _, en := range entries {
-		item, err := catalog.Decorate(en.Template, en.Clusters)
+		item, err := catalog.Decorate(en.Template, en.Clusters, &en.Placement)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "claim-machinery-api: "+err.Error())
 			return
@@ -163,7 +166,7 @@ func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, code, e)
 		return
 	}
-	item, err := catalog.Decorate(en.Template, en.Clusters)
+	item, err := catalog.Decorate(en.Template, en.Clusters, &en.Placement)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "claim-machinery-api: "+err.Error())
 		return

@@ -198,6 +198,20 @@ type ManagementClusterSpec struct {
 	// +kubebuilder:validation:items:Pattern=`^[A-Z][A-Za-z0-9]*(\.[a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$`
 	// +listType=set
 	AllowedKinds []string `json:"allowedKinds,omitempty"`
+	// OrderRoles are the roles (the caller's token roles, as a template's
+	// orderRoles) of which a caller who is no admin needs at least one to
+	// order on this cluster, by naming it or through placement
+	// (docs/adr/0005-placement.md). Empty: open to every caller. Admins
+	// (AUTH_ADMIN_ROLES) may always order here.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	// +listType=set
+	OrderRoles []string `json:"orderRoles,omitempty"`
+	// PlacementPriority orders the candidates when the service places an
+	// order that names no management cluster: the highest wins, then the
+	// name (ascending). Default 0.
+	// +optional
+	PlacementPriority int32 `json:"placementPriority,omitempty"`
 	// AdoptKinds are the XR kinds POST /api/v1/adopt may take over on this
 	// cluster, written like allowedKinds. Empty: adopt is off (403). A kind
 	// goes in only once its teardown works through the fleet repo -- not
@@ -298,6 +312,7 @@ type OfferedKind struct {
 // +kubebuilder:printcolumn:name="Orders",type=string,JSONPath=`.spec.gitops.ordersPath`
 // +kubebuilder:printcolumn:name="Cordoned",type=boolean,JSONPath=`.spec.cordoned`
 // +kubebuilder:printcolumn:name="Allowed",type=string,JSONPath=`.spec.allowedKinds`
+// +kubebuilder:printcolumn:name="Priority",type=integer,JSONPath=`.spec.placementPriority`,priority=1
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 type ManagementCluster struct {
