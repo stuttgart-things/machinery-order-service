@@ -58,6 +58,10 @@ service OrderService {
 
 message CreateOrderRequest {
   string template = 1;
+  // management_cluster names the cluster; empty: the service places the
+  // order (docs/adr/0005-placement.md), FailedPrecondition when no cluster
+  // takes it for the caller. A caller who is no admin may only name a
+  // cluster open to it (PermissionDenied otherwise).
   string management_cluster = 2;
   google.protobuf.Struct parameters = 3;
   string reason = 4;
@@ -160,6 +164,14 @@ message ManagementCluster {
   // allowed_kinds are the XR kinds the cluster takes orders for (`Kind` or
   // `Kind.group`); empty = every kind. Others are refused before the PR.
   repeated string allowed_kinds = 10;
+  // order_roles: a caller who is no admin needs one of them to order here;
+  // empty = open to every caller (docs/adr/0005-placement.md).
+  repeated string order_roles = 11;
+  // placement_priority ranks the cluster when the service places an order:
+  // the highest wins, then the name.
+  int32 placement_priority = 12;
+  // open: the calling identity may order here.
+  bool open = 13;
 }
 
 message ListTemplatesRequest {}
@@ -178,8 +190,20 @@ message Template {
   // template is the ClaimTemplate as claim-machinery-api served it to the
   // caller (its effective schema), unchanged.
   google.protobuf.Struct template = 2;
-  // management_clusters take orders of it; never empty.
+  // management_clusters take orders of it from the caller; never empty.
   repeated TemplateCluster management_clusters = 3;
+  // placement is where the service would place an order of it for the
+  // caller that names no management cluster.
+  Placement placement = 4;
+}
+
+// Placement is the service's choice of a management cluster for the caller
+// (docs/adr/0005-placement.md): the ready open cluster with the highest
+// placement_priority, then by name. management_cluster is empty when no
+// cluster is a candidate now; reason says why either way.
+message Placement {
+  string management_cluster = 1;
+  string reason = 2;
 }
 
 // TemplateCluster is a management cluster a template can be ordered on.
@@ -190,6 +214,7 @@ message TemplateCluster {
   // ready: an order is refused until it is again. Clients should show it.
   bool ready = 3;
   string ready_message = 4;
+  int32 placement_priority = 5;
 }
 
 message AutoMergeRule {
@@ -238,6 +263,9 @@ message Order {
   repeated string files = 20;
   // rendered is only set by GetOrder.
   Rendered rendered = 21;
+  // placed_by is "service" when the orderer named no management cluster
+  // and the service chose it; empty when the orderer named it.
+  string placed_by = 22;
 }
 
 message Teardown {

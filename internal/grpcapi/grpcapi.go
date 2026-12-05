@@ -352,7 +352,7 @@ func (s *Server) DismissOrder(ctx context.Context, req *orderv1.DismissOrderRequ
 
 // ListManagementClusters implements orderv1.OrderServiceServer.
 func (s *Server) ListManagementClusters(ctx context.Context, _ *orderv1.ListManagementClustersRequest) (*orderv1.ListManagementClustersResponse, error) {
-	cs, err := s.API.Clusters(ctx)
+	cs, err := s.API.Clusters(ctx, caller(ctx))
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -361,6 +361,7 @@ func (s *Server) ListManagementClusters(ctx context.Context, _ *orderv1.ListMana
 		mc := &orderv1.ManagementCluster{
 			Name: c.Name, Lab: c.Lab, Cordoned: c.Cordoned, Repository: c.Repository, OrdersPath: c.OrdersPath,
 			Ready: c.Ready, ReadyMessage: c.ReadyMessage, AllowedKinds: c.AllowedKinds,
+			OrderRoles: c.OrderRoles, PlacementPriority: c.PlacementPriority, Open: c.Open,
 		}
 		if am := c.AutoMerge; am != nil {
 			mc.AutoMergeMethod = am.Method
@@ -425,7 +426,7 @@ func pullRequest(d *v1alpha1.DeliveryStatus) *orderv1.PullRequest {
 func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 	out := &orderv1.Order{
 		Id: o.Name, ResourceVersion: o.ResourceVersion, CreatedAt: ts(&o.CreationTimestamp),
-		Template: o.Spec.Template, ManagementCluster: o.Spec.Placement.ManagementCluster,
+		Template: o.Spec.Template, ManagementCluster: o.Spec.Placement.ManagementCluster, PlacedBy: o.Spec.Placement.PlacedBy,
 		Parameters: toStruct(o.Spec.Parameters), RequestedBy: o.Spec.RequestedBy,
 		RequestedByGroups: o.Spec.RequestedByGroups, Reason: o.Spec.Reason, Cancel: o.Spec.Cancel,
 		Phase: string(o.Status.Phase), Message: o.Status.Message,

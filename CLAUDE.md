@@ -46,8 +46,12 @@ API (`apiRunnable`, every replica).
   `spec.xr`, the one source of its kind before rendering (catalog; #38).
 - `internal/catalog` - template catalog (#51): `Parse` (declared XR, the
   `management_cluster` values the caller's profile allows), `Clusters` (not
-  cordoned, profile value, allowedKinds, capabilities; not-ready clusters
-  flagged), `Decorate` (adds `managementClusters`). `internal/api/templates.go`
+  cordoned, open to the caller, profile value, allowedKinds, capabilities;
+  not-ready clusters flagged), `Place` (ADR 0005: ready, highest
+  `placementPriority`, then name), `Decorate` (adds `managementClusters`,
+  `placement`). `internal/api/placement.go`: `OpenTo` (admin, no
+  `orderRoles`, or one of them) and the intake's placement of an order
+  without `managementCluster`. `internal/api/templates.go`
   serves it (`GET /api/v1/templates[/{name}]`), gRPC `ListTemplates`/`GetTemplate`.
 - `internal/delivery` - GitHub API only (git data API: tree, commit, ref; no
   clone). Idempotent `Open` recognises its own branch/PR by the `Order-Id:`

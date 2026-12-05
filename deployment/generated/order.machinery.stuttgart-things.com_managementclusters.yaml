@@ -29,6 +29,10 @@ spec:
     - jsonPath: .spec.allowedKinds
       name: Allowed
       type: string
+    - jsonPath: .spec.placementPriority
+      name: Priority
+      priority: 1
+      type: integer
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string
@@ -294,6 +298,25 @@ spec:
                 required:
                 - endpoint
                 type: object
+              orderRoles:
+                description: |-
+                  OrderRoles are the roles (the caller's token roles, as a template's
+                  orderRoles) of which a caller who is no admin needs at least one to
+                  order on this cluster, by naming it or through placement
+                  (docs/adr/0005-placement.md). Empty: open to every caller. Admins
+                  (AUTH_ADMIN_ROLES) may always order here.
+                items:
+                  type: string
+                maxItems: 32
+                type: array
+                x-kubernetes-list-type: set
+              placementPriority:
+                description: |-
+                  PlacementPriority orders the candidates when the service places an
+                  order that names no management cluster: the highest wins, then the
+                  name (ascending). Default 0.
+                format: int32
+                type: integer
               render:
                 description: Render is what the management cluster adds to every order's
                   parameters.

@@ -1,6 +1,7 @@
 // Package api is the service's HTTP API:
 //
-//	POST /api/v1/orders                 order (201), rendered with the caller's token
+//	POST /api/v1/orders                 order (201), rendered with the caller's token; without
+//	                                    managementCluster the service places it (ADR 0005)
 //	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true);
 //	                                    Dismissed only with phase=Dismissed or all=true
 //	GET  /api/v1/orders/watch           Server-Sent Events of order changes
@@ -90,10 +91,13 @@ type Git interface {
 
 // CreateRequest is the body of POST /api/v1/orders.
 type CreateRequest struct {
-	Template          string         `json:"template"`
-	Parameters        map[string]any `json:"parameters,omitempty"`
-	ManagementCluster string         `json:"managementCluster"`
-	Reason            string         `json:"reason,omitempty"`
+	Template   string         `json:"template"`
+	Parameters map[string]any `json:"parameters,omitempty"`
+	// ManagementCluster names the cluster; empty: the service places the
+	// order (docs/adr/0005-placement.md). A caller who is no admin may only
+	// name a cluster open to it (403 otherwise).
+	ManagementCluster string `json:"managementCluster,omitempty"`
+	Reason            string `json:"reason,omitempty"`
 	// RequestedBy is only taken when auth is off; with auth the login is.
 	RequestedBy string `json:"requestedBy,omitempty"`
 	// AutoMerge asks the service to merge the pull request once its checks
@@ -585,22 +589,33 @@ func (s *Server) visibleTo(c *Caller) func(*v1alpha1.Order) bool {
 // Create validates, renders with the caller's token and creates the Order.
 // It returns the HTTP status and body for the API; the UI uses it as well.
 func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int, any) {
-	if req.Template == "" || req.ManagementCluster == "" {
-		return http.StatusBadRequest, ErrorResponse{Error: "template and managementCluster are required"}
+	if req.Template == "" {
+		return http.StatusBadRequest, ErrorResponse{Error: "template is required"}
 	}
 	if len(req.Reason) > 500 {
 		return http.StatusBadRequest, ErrorResponse{Error: "reason: at most 500 characters"}
+	}
+	placedBy := ""
+	if req.ManagementCluster == "" {
+		name, code, e := s.place(ctx, c, req.Template)
+		if name == "" {
+			return code, e
+		}
+		req.ManagementCluster, placedBy = name, v1alpha1.PlacedByService
 	}
 	mc := &v1alpha1.ManagementCluster{}
 	if err := s.Client.Get(ctx, types.NamespacedName{Name: req.ManagementCluster}, mc); err != nil {
 		if apierrors.IsNotFound(err) {
 			msg := fmt.Sprintf("unknown management cluster %q", req.ManagementCluster)
-			if names, lerr := s.clusterNames(ctx); lerr == nil && len(names) > 0 {
+			if names, lerr := s.clusterNames(ctx, c); lerr == nil && len(names) > 0 {
 				msg += "; valid: " + strings.Join(names, ", ") + " (GET /api/v1/management-clusters)"
 			}
 			return http.StatusBadRequest, ErrorResponse{Error: msg}
 		}
 		return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
+	}
+	if !s.OpenTo(c)(mc) {
+		return http.StatusForbidden, ErrorResponse{Error: closedMessage(mc), Fields: map[string]string{"managementCluster": closedMessage(mc)}}
 	}
 	if mc.Spec.Cordoned {
 		return http.StatusConflict, ErrorResponse{Error: fmt.Sprintf("management cluster %s is cordoned", mc.Name)}
@@ -632,7 +647,7 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 		},
 		Spec: v1alpha1.OrderSpec{
 			Template: req.Template, Parameters: raw, RequestedBy: requestedBy, RequestedByGroups: requestedByGroups, Reason: req.Reason,
-			Placement: v1alpha1.Placement{ManagementCluster: mc.Name},
+			Placement: v1alpha1.Placement{ManagementCluster: mc.Name, PlacedBy: placedBy},
 			Delivery:  v1alpha1.DeliveryPullRequest,
 		},
 	}
@@ -680,13 +695,19 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 	if err := s.Client.Create(ctx, o); err != nil {
 		return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
 	}
-	slog.Info("order accepted", "order", id, "template", req.Template, "cluster", mc.Name, "requestedBy", requestedBy, "autoMerge", req.AutoMerge)
+	slog.Info("order accepted", "order", id, "template", req.Template, "cluster", mc.Name, "placedBy", placedBy, "requestedBy", requestedBy, "autoMerge", req.AutoMerge)
 	s.markAccepted(ctx, o)
 	return http.StatusCreated, typed(o)
 }
 
 // AcceptedMessage is the status message of a fresh order.
 const AcceptedMessage = "accepted: rendered; the pull request follows (GET /api/v1/orders/{id} or /api/v1/orders/watch)"
+
+// PlacedMessage is AcceptedMessage of an order the service placed
+// (spec.placement.placedBy service).
+func PlacedMessage(cluster string) string {
+	return fmt.Sprintf("accepted: placed by the service on %s; rendered; the pull request follows (GET /api/v1/orders/{id} or /api/v1/orders/watch)", cluster)
+}
 
 // markAccepted sets the first phase right away, so the answer to the create
 // (and a GET right after it) says the order was taken and what comes next
@@ -695,8 +716,12 @@ const AcceptedMessage = "accepted: rendered; the pull request follows (GET /api/
 func (s *Server) markAccepted(ctx context.Context, o *v1alpha1.Order) {
 	o.Status.OrderID = o.Name
 	o.Status.Phase = v1alpha1.PhaseOrdered
-	o.Status.Message = AcceptedMessage
-	o.Status.History = []v1alpha1.PhaseTransition{{Phase: v1alpha1.PhaseOrdered, Time: metav1.Now(), Message: AcceptedMessage}}
+	msg := AcceptedMessage
+	if o.Spec.Placement.PlacedBy == v1alpha1.PlacedByService {
+		msg = PlacedMessage(o.Spec.Placement.ManagementCluster)
+	}
+	o.Status.Message = msg
+	o.Status.History = []v1alpha1.PhaseTransition{{Phase: v1alpha1.PhaseOrdered, Time: metav1.Now(), Message: msg}}
 	err := s.Client.Status().Update(ctx, o)
 	if err == nil {
 		return
@@ -1056,18 +1081,29 @@ type ClusterInfo struct {
 	// AllowedKinds are the XR kinds the cluster takes orders for; empty =
 	// every kind.
 	AllowedKinds []string `json:"allowedKinds,omitempty"`
+	// OrderRoles: a caller who is no admin needs one of them to order here;
+	// empty = open to every caller (docs/adr/0005-placement.md).
+	OrderRoles []string `json:"orderRoles,omitempty"`
+	// PlacementPriority ranks the cluster when the service places an
+	// order: the highest wins, then the name.
+	PlacementPriority int32 `json:"placementPriority"`
+	// Open: the calling identity may order here (admin, no orderRoles, or
+	// one of them).
+	Open bool `json:"open"`
 	// Capabilities are the kinds and EnvironmentConfigs the cluster has (#32).
 	Capabilities *v1alpha1.Capabilities `json:"capabilities,omitempty"`
 }
 
-// Clusters lists the management clusters, by name.
-func (s *Server) Clusters(ctx context.Context) ([]ClusterInfo, error) {
+// Clusters lists the management clusters, by name, with whether each is
+// open to the caller c.
+func (s *Server) Clusters(ctx context.Context, c *Caller) ([]ClusterInfo, error) {
 	var list v1alpha1.ManagementClusterList
 	if err := s.Client.List(ctx, &list); err != nil {
 		return nil, err
 	}
 	out := make([]ClusterInfo, 0, len(list.Items))
 	now := time.Now()
+	open := s.OpenTo(c)
 	for i := range list.Items {
 		mc := &list.Items[i]
 		ready, msg := clusterhealth.Effective(mc, now, clusterhealth.MaxAge)
@@ -1078,6 +1114,7 @@ func (s *Server) Clusters(ctx context.Context) ([]ClusterInfo, error) {
 			Ready:     string(ready), ReadyMessage: msg,
 			Conditions: mc.Status.Conditions, CheckedAt: mc.Status.CheckedAt,
 			AllowedKinds: mc.Spec.AllowedKinds,
+			OrderRoles:   mc.Spec.OrderRoles, PlacementPriority: mc.Spec.PlacementPriority, Open: open(mc),
 			Capabilities: mc.Status.Capabilities,
 		})
 	}
@@ -1085,15 +1122,15 @@ func (s *Server) Clusters(ctx context.Context) ([]ClusterInfo, error) {
 	return out, nil
 }
 
-// clusterNames are the names of the clusters that take orders.
-func (s *Server) clusterNames(ctx context.Context) ([]string, error) {
-	cs, err := s.Clusters(ctx)
+// clusterNames are the names of the clusters that take orders from c.
+func (s *Server) clusterNames(ctx context.Context, c *Caller) ([]string, error) {
+	cs, err := s.Clusters(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	var names []string
 	for _, c := range cs {
-		if !c.Cordoned && c.Ready != string(metav1.ConditionFalse) {
+		if c.Open && !c.Cordoned && c.Ready != string(metav1.ConditionFalse) {
 			names = append(names, c.Name)
 		}
 	}
@@ -1101,10 +1138,11 @@ func (s *Server) clusterNames(ctx context.Context) ([]string, error) {
 }
 
 func (s *Server) clusters(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.Authorize(w, r, false); !ok {
+	c, ok := s.Authorize(w, r, false)
+	if !ok {
 		return
 	}
-	cs, err := s.Clusters(r.Context())
+	cs, err := s.Clusters(r.Context(), c)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

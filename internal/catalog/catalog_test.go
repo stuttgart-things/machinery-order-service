@@ -125,7 +125,7 @@ func TestClusters(t *testing.T) {
 			rendertest.ClaimTemplate("t", vm, "VM", map[string]any{"default": "buckets", "fixed": true}), []string{}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := names(catalog.Clusters(parse(t, tc.tmpl), mcs, now))
+			got := names(catalog.Clusters(parse(t, tc.tmpl), mcs, now, nil))
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %v, want %v", got, tc.want)
 			}
@@ -146,7 +146,7 @@ func TestClustersCapabilitiesAndReady(t *testing.T) {
 		m.Status.CheckedAt = &fresh
 		meta.SetStatusCondition(&m.Status.Conditions, metav1.Condition{Type: clusterhealth.Ready, Status: metav1.ConditionFalse, Reason: "FluxNotReady", Message: "flux is down"})
 	})
-	cs := catalog.Clusters(parse(t, rendertest.ClaimTemplate("t", "compute.example.com/v1alpha1", "VM", nil)), []v1alpha1.ManagementCluster{noVM, stale, down}, now)
+	cs := catalog.Clusters(parse(t, rendertest.ClaimTemplate("t", "compute.example.com/v1alpha1", "VM", nil)), []v1alpha1.ManagementCluster{noVM, stale, down}, now, nil)
 	if got := names(cs); !reflect.DeepEqual(got, []string{"down", "stale"}) {
 		t.Fatalf("got %v: a cluster without the kind stays out, stale capabilities let it through", got)
 	}
@@ -160,7 +160,7 @@ func TestClustersCapabilitiesAndReady(t *testing.T) {
 
 func TestDecorate(t *testing.T) {
 	raw := []byte(`{"metadata":{"name":"t"},"spec":{"type":"x","parameters":[{"name":"n","default":1.50}]},"profile":{"match":"profile"}}`)
-	out, err := catalog.Decorate(raw, []catalog.Cluster{{Name: "a", Ready: true}})
+	out, err := catalog.Decorate(raw, []catalog.Cluster{{Name: "a", Ready: true}}, &catalog.Placement{ManagementCluster: "a", Reason: "why"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,5 +171,64 @@ func TestDecorate(t *testing.T) {
 	}
 	if string(m[catalog.Field]) != `[{"name":"a","ready":true}]` {
 		t.Errorf("clusters: %s", m[catalog.Field])
+	}
+	if string(m[catalog.PlacementField]) != `{"managementCluster":"a","reason":"why"}` {
+		t.Errorf("placement: %s", m[catalog.PlacementField])
+	}
+	out, _ = catalog.Decorate(raw, nil, nil)
+	if strings.Contains(string(out), catalog.PlacementField) {
+		t.Errorf("placement without one: %s", out)
+	}
+}
+
+func TestClustersOpen(t *testing.T) {
+	mcs := []v1alpha1.ManagementCluster{
+		mc("open", nil),
+		mc("staging", func(m *v1alpha1.ManagementCluster) {
+			m.Spec.OrderRoles = []string{"order-staging"}
+			m.Spec.PlacementPriority = 3
+		}),
+	}
+	tmpl := parse(t, rendertest.ClaimTemplate("t", "compute.example.com/v1alpha1", "VM", nil))
+	onlyOpen := func(m *v1alpha1.ManagementCluster) bool { return len(m.Spec.OrderRoles) == 0 }
+	if got := names(catalog.Clusters(tmpl, mcs, time.Now(), onlyOpen)); !reflect.DeepEqual(got, []string{"open"}) {
+		t.Errorf("closed cluster listed: %v", got)
+	}
+	cs := catalog.Clusters(tmpl, mcs, time.Now(), nil)
+	if got := names(cs); !reflect.DeepEqual(got, []string{"open", "staging"}) || cs[1].PlacementPriority != 3 {
+		t.Errorf("all: %+v", cs)
+	}
+}
+
+func TestPlace(t *testing.T) {
+	vm := parse(t, rendertest.ClaimTemplate("vm", "compute.example.com/v1alpha1", "VM", nil))
+	undeclared := parse(t, rendertest.ClaimTemplate("free", "", "", nil))
+	for name, tc := range map[string]struct {
+		tmpl    *catalog.Template
+		cs      []catalog.Cluster
+		want    string
+		because string
+	}{
+		"one": {vm, []catalog.Cluster{{Name: "a", Ready: true}}, "a",
+			"the only ready management cluster that takes VM for you"},
+		"priority": {vm, []catalog.Cluster{{Name: "a", Ready: true}, {Name: "z", Ready: true, PlacementPriority: 2}, {Name: "m", Ready: true, PlacementPriority: 1}}, "z",
+			"placementPriority 2, the highest of 3 ready management clusters that take VM for you"},
+		"priority, then name": {vm, []catalog.Cluster{{Name: "c", Ready: true, PlacementPriority: 2}, {Name: "b", Ready: true, PlacementPriority: 2}, {Name: "a", Ready: true}}, "b",
+			"placementPriority 2, the highest of 3 ready management clusters that take VM for you; the first by name among those with this priority"},
+		"name": {vm, []catalog.Cluster{{Name: "b", Ready: true}, {Name: "a", Ready: true}}, "a",
+			"placementPriority 0, the highest of 2 ready management clusters that take VM for you; the first by name among those with this priority"},
+		"not ready skipped": {vm, []catalog.Cluster{{Name: "down", PlacementPriority: 9}, {Name: "a", Ready: true}}, "a",
+			"the only ready management cluster that takes VM for you"},
+		"none": {vm, []catalog.Cluster{}, "", "no management cluster accepts VM for your roles"},
+		"none ready": {vm, []catalog.Cluster{{Name: "x"}, {Name: "y"}}, "",
+			"no management cluster accepts VM for your roles (not ready: x, y)"},
+		"no declared kind": {undeclared, nil, "", "no management cluster accepts template free for your roles"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := catalog.Place(tc.tmpl, tc.cs)
+			if p.ManagementCluster != tc.want || p.Reason != tc.because {
+				t.Errorf("got %+v", p)
+			}
+		})
 	}
 }

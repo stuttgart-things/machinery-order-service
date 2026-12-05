@@ -285,6 +285,10 @@ func TestListManagementClusters(t *testing.T) {
 	if !l.GetClusters()[0].GetCordoned() {
 		t.Errorf("closed %v", l.GetClusters()[0])
 	}
+	// without orderRoles: open to every caller (docs/adr/0005-placement.md)
+	if !mc.GetOpen() || len(mc.GetOrderRoles()) != 0 || mc.GetPlacementPriority() != 0 {
+		t.Errorf("placement fields %v", mc)
+	}
 	// Never checked (#31): Unknown, which does not refuse orders.
 	if mc.GetReady() != "Unknown" || mc.GetReadyMessage() != "not checked yet" {
 		t.Errorf("ready %q %q", mc.GetReady(), mc.GetReadyMessage())
@@ -462,5 +466,20 @@ func TestDismissOrder(t *testing.T) {
 	if _, err := s.oc.DismissOrder(as(alice), &orderv1.DismissOrderRequest{Id: r.Id}); code(err) != codes.FailedPrecondition ||
 		!strings.Contains(status.Convert(err).Message(), "Ready") {
 		t.Errorf("a Ready order: %v", err)
+	}
+}
+
+// An order without management_cluster is placed by the service
+// (docs/adr/0005-placement.md).
+func TestCreateOrderPlaced(t *testing.T) {
+	s := newSetup(t)
+	o, err := s.oc.CreateOrder(as(s.token(t, "dave", "backstage-team-other")), &orderv1.CreateOrderRequest{
+		Template: "vm", Parameters: params(t, map[string]any{"name": "placed"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.GetManagementCluster() != "machinery" || o.GetPlacedBy() != v1alpha1.PlacedByService {
+		t.Errorf("placed: %q %q", o.GetManagementCluster(), o.GetPlacedBy())
 	}
 }

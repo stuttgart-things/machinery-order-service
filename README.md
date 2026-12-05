@@ -63,7 +63,7 @@ on the base branch.
 
 | Method | Path | |
 |---|---|---|
-| `POST` | `/api/v1/orders` | `{"template", "managementCluster", "parameters", "reason", "autoMerge"}` → 201 Order, already `Ordered` with a message on what follows, `Location` header. 400 with `fields` when claim-machinery-api rejects parameters, 400 with the valid names for an unknown cluster, 409 for a cordoned or not ready cluster, 400 (field `managementCluster`) when the cluster does not offer the rendered XR's kind/version, 403 when `autoMerge` matches no rule of the cluster |
+| `POST` | `/api/v1/orders` | `{"template", "managementCluster", "parameters", "reason", "autoMerge"}` → 201 Order, already `Ordered` with a message on what follows, `Location` header. Without `managementCluster` the service places the order ([Placement](#placement)): `spec.placement.placedBy: service`, 409 when no cluster takes it for the caller. 403 when a caller who is no admin names a cluster not open to it (`orderRoles`). 400 with `fields` when claim-machinery-api rejects parameters, 400 with the valid names for an unknown cluster, 409 for a cordoned or not ready cluster, 400 (field `managementCluster`) when the cluster does not offer the rendered XR's kind/version, 403 when `autoMerge` matches no rule of the cluster |
 | `GET` | `/api/v1/orders` | `?mine=true`, `?phase=`, `?cluster=`, `?all=true`; without the rendered files. Only the orders the caller may see (below). `Dismissed` orders only with `?phase=Dismissed` or `?all=true` |
 | `GET` | `/api/v1/orders/watch` | Server-Sent Events, `event: order`, same filters and visibility; an order turning `Dismissed` is sent once more (so a client drops it) |
 | `GET` | `/api/v1/orders/{id}` | one order with its files; 404 when the caller may not see it |
@@ -72,9 +72,9 @@ on the base branch.
 | `POST` | `/api/v1/orders/{id}/dismiss` | `{"reason", "resourceVersion"}` optional → 200 Order in `Dismissed` (again 200 when it is already). Only `Failed` or `Cancelled` orders (409 otherwise), by whoever may see them. The service checks first that nothing of the order is left and answers 409 with what still exists, also in `fields` (`file:<path>`, `branch:<name>`, `pullRequest:<n>`, `xr:<kind>/[<namespace>/]<name>`): only what belongs to this order counts, so a later order of the same name does not block. A file of the order (`status.files`, the rendered files) on the base branch counts when one of its documents carries this order's `stuttgart-things.com/order-id` annotation, or when it carries no order-id at all or cannot be parsed; a file with only other orders' ids does not. A branch recorded in `status.delivery` or `status.teardown.delivery`, or of the name the service would have given it (also when nothing was recorded), counts when its head commit carries this order's `Order-Id:` trailer or none; another order's trailer does not. An open pull request counts with one of those own branches or with a number the order recorded. Its XR (`status.xrRef`), as machinery on the cluster sees it, counts when its `stuttgart-things.com/order-id` label is this order's or missing (also what a machinery before v1.20.0 reports); an XR of the name labelled for another order does not. 503 when machinery cannot be asked or the cluster has none (the XR is not known to be gone), 409 when the ManagementCluster is gone, 501 without GitHub access configured. Fail-safe: an order with an XR that cannot be verified (its cluster has no machinery, or its ManagementCluster was deleted) stays undismissable |
 | `POST` | `/api/v1/recover` | `{"managementCluster", "dryRun"}` (no cluster = all) → 200 `{"results": [{"managementCluster", "existing", "recovered", "skipped"}]}`. Admins only (403). Rebuilds the Orders whose CRs are gone from the order files on the base branch: same order ID, `requested-by` (else `adopted-by`) and `owner` from the file, files and pull request from the `Order-Id:` commit, phase `Recovered`. Open pull requests with an `Order-Id:` trailer are picked up too: an unmerged order starts in `PROpen`, an order with an open `delete-claim/...` PR in `TeardownPROpen`. `dryRun` creates nothing ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `POST` | `/api/v1/adopt` | `{"managementCluster", "path", "owner", "template", "parameters", "reason", "dryRun"}` → 201 (dry run 200) `{"orderID", "path", "kind", "name", "scope", "template", "owner", "added"}`. Admins only, and only where the cluster opens it: `spec.adoptKinds` (empty = off, 403) and a file in `spec.adoptPaths`. Takes over the hand-written XR in `path` as an order: a pull request `adopt/<xr>` adds only the `order-id` label and annotation, the `template` and `adopted-by` annotations and, when the file names none, `owner` (then required in the request). `template` optional (checked: its rendered XR must be of the XR's kind), else `adopted:<Kind>`. Refused: `spec.adoptExclude` of the cluster (403), a kind outside `allowedKinds`, an XR with an order-id already (409), a file in the orders directory ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
-| `GET` | `/api/v1/templates` | `{"kind": "TemplateList", "items": [...]}`: the templates the caller may order, each with `managementClusters` ([Template catalog](#template-catalog)). 401 without a bearer token |
-| `GET` | `/api/v1/templates/{name}` | one template's effective schema for the caller plus `managementClusters`. claim-machinery-api's 4xx as it is; 404 when the caller may not order it (`mayOrder: false`) or no management cluster takes it |
-| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge"}]}`: where orders can go, whether the cluster is healthy, what it can build, and who may auto-merge what |
+| `GET` | `/api/v1/templates` | `{"kind": "TemplateList", "items": [...]}`: the templates the caller may order, each with `managementClusters` and `placement` ([Template catalog](#template-catalog)). 401 without a bearer token |
+| `GET` | `/api/v1/templates/{name}` | one template's effective schema for the caller plus `managementClusters` and `placement`. claim-machinery-api's 4xx as it is; 404 when the caller may not order it (`mayOrder: false`) or no management cluster takes it |
+| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge", "allowedKinds", "orderRoles", "placementPriority", "open"}]}`: where orders can go, whether the cluster is healthy, what it can build, who may auto-merge what, and whether the caller may order there (`open`, [Placement](#placement)) |
 | `GET` | `/ui/` | **My orders**, live through SSE |
 | `GET` | `/ui/?scope=all` | **All orders** (admins) or **All I may see** (own + the teams', ADR 0001), with orderer and group; `group=<group>` (or `-` for none) keeps one group, `sort=group` groups the rows. Group = the order's `owner`, else the orderer's groups at order time |
 | `GET` | `/ui/orders/{id}` | **Order detail**: timeline, files, PR/commit, order ID, Cancel, Tear down (a human merges), Dismiss (`Failed`/`Cancelled`). Each action shows a refusal (4xx/5xx) with its reason in the form. The lists leave `Dismissed` orders out |
@@ -123,14 +123,18 @@ so a client needs no second URL:
   401 itself and does not ask claim-machinery-api, also with auth off; it
   never uses its own token (`CLAIM_API_*`) for the catalog, which would show
   its own view. Nothing is cached, so nothing is shared between tokens.
-- **Templates are left as they are**, apart from one added key,
-  `managementClusters`: `[{"name", "lab", "ready", "readyMessage"}]`, the
-  clusters it can be ordered on, by name. A template without one is left
+- **Templates are left as they are**, apart from two added keys:
+  `managementClusters`: `[{"name", "lab", "ready", "readyMessage", "placementPriority"}]`, the
+  clusters the caller can order it on, by name; and `placement`:
+  `{"managementCluster", "reason"}`, where the service would place an order
+  of it that names no cluster ([Placement](#placement); `managementCluster`
+  left out when there is no candidate now). A template without one is left
   out of the list, and its detail is 404; so is one the caller may not order
   (claim-machinery-api's detail serves it with `mayOrder: false`, its list
   does not). List and detail hold the same templates.
 - **Which clusters:** every ManagementCluster that
   - is not `cordoned`;
+  - is open to the caller (`orderRoles`, [Placement](#placement));
   - accepts the `management_cluster` value the service sends for it
     (`spec.render.clusterName`, else its name): where the caller's profile
     fixes or hides the parameter (`fixed: true`) only its default, where it
@@ -161,6 +165,44 @@ curl -H "Authorization: Bearer $TOKEN" "$URL/api/v1/templates"
 curl -H "Authorization: Bearer $TOKEN" "$URL/api/v1/templates/native-vm"
 ```
 
+### Placement
+
+An order that names no `managementCluster` (REST and gRPC, admins and
+everyone else) is placed by the service ([ADR 0005](docs/adr/0005-placement.md)):
+
+- **Candidates** are the clusters that are not `cordoned`, ready (not
+  refused by the health check), take the template's declared kind
+  (`allowedKinds`, capabilities), accept the caller's profile for
+  `management_cluster`, and are **open** to the caller.
+- **Open:** admins may order everywhere; everyone else on a cluster without
+  `spec.orderRoles` (the default) or with one of its roles.
+- **Choice:** the highest `spec.placementPriority` (default 0), then the
+  name. No candidate: 409, e.g. `no management cluster accepts
+  NativeVsphereVM for your roles`.
+- **A named cluster:** admins any; everyone else only an open one (403
+  otherwise), not necessarily the service's choice.
+- The Order records `spec.placement.placedBy: service` and its first
+  timeline entry says `accepted: placed by the service on <cluster>`.
+
+```yaml
+# ManagementCluster specs
+spec:            # production: open to everyone, preferred
+  placementPriority: 10
+---
+spec:            # staging: only for callers with the role order-staging
+  orderRoles: [order-staging]
+```
+
+```bash
+curl -X POST "$URL/api/v1/orders" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"template": "native-vm", "parameters": {"name": "demo"}}'
+```
+
+The template catalog's `placement` (`{"managementCluster": "production",
+"reason": "placementPriority 10, the highest of 2 ready management clusters
+that take NativeVsphereVM for you"}`) tells a client where an order would
+go, so it can show that instead of a cluster picker.
+
 ## gRPC API
 
 `order.v1.OrderService` ([`api/proto/order/v1/order.proto`](api/proto/order/v1/order.proto))
@@ -176,7 +218,7 @@ visibility (ADR 0001), auto-merge rules (ADR 0002), teardown (ADR 0003).
 | `WatchOrders` (server stream) | `GET /api/v1/orders/watch`; `send_initial` sends the current orders and `SYNCED` first, `resource_version` resumes (orders changed after it); `order_id` + `until_phases` follows one order and ends there (Cancelled/Failed/Dismissed/deleted always end it); the initial orders leave `Dismissed` out like the list |
 | `CancelOrder`, `TeardownOrder`, `DismissOrder` | `POST /api/v1/orders/{id}/cancel`, `/teardown`, `/dismiss` |
 | `ListManagementClusters` | `GET /api/v1/management-clusters` |
-| `ListTemplates`, `GetTemplate` | `GET /api/v1/templates`, `/api/v1/templates/{name}`: the template as a `google.protobuf.Struct`, the clusters typed (`management_clusters`) |
+| `ListTemplates`, `GetTemplate` | `GET /api/v1/templates`, `/api/v1/templates/{name}`: the template as a `google.protobuf.Struct`, the clusters typed (`management_clusters`), `placement` (`management_cluster`, `reason`) |
 
 Auth as REST: the ZITADEL token in the `authorization` metadata
 (`Bearer <token>`), `requested_by` from the token. No token or a bad one:
@@ -208,7 +250,7 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
 [`config/crd`](config/crd), examples in [`config/samples`](config/samples).
 
 - **Order** (namespaced, name = order ID `ord-<12 hex>`): `template`,
-  `parameters`, `placement.managementCluster`, `requestedBy`,
+  `parameters`, `placement.managementCluster`, `placement.placedBy` (`service` when the service chose the cluster), `requestedBy`,
   `requestedByGroups` (the orderer's groups at intake, for grouping in the UI), `reason`,
   `cancel`, `rendered` (set by the API at intake), `autoMerge.{rule, expiresAt}` (set at
   intake when the order asked for auto-merge and a rule allowed it;
@@ -233,7 +275,7 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   `flux.{name, namespace, kind, revisionField}`,
   `autoMerge.{method, rules[].{name, users, groups, templates, parameters, parameterPrefixes, actions, maxLifetime}}`
   (`actions`: `order`, `teardown`; empty = `[order]`; `maxLifetime` needs `teardown`),
-  `cordoned`, `allowedKinds` (below), `adoptKinds` (kinds `POST /api/v1/adopt` may take; empty = adopt off), `adoptPaths` (directories of the hand-written XRs: adopt takes files from there, recovery reads them too), `adoptExclude` (XR names adopt refuses), ADR 0004. Status: the health conditions below,
+  `cordoned`, `allowedKinds` (below), `orderRoles` and `placementPriority` ([Placement](#placement)), `adoptKinds` (kinds `POST /api/v1/adopt` may take; empty = adopt off), `adoptPaths` (directories of the hand-written XRs: adopt takes files from there, recovery reads them too), `adoptExclude` (XR names adopt refuses), ADR 0004. Status: the health conditions below,
   `checkedAt`, `observedGeneration`, `capabilities` (below).
 
 ### Cluster health

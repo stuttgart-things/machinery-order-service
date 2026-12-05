@@ -195,7 +195,12 @@ func (r *OrderReconciler) step(ctx context.Context, o *v1alpha1.Order) (ctrl.Res
 		if o.Spec.Recovered != nil {
 			return r.recovered(ctx, o)
 		}
-		SetPhase(o, v1alpha1.PhaseOrdered, "accepted")
+		msg := "accepted"
+		if o.Spec.Placement.PlacedBy == v1alpha1.PlacedByService {
+			// docs/adr/0005-placement.md
+			msg = "accepted: placed by the service on " + o.Spec.Placement.ManagementCluster
+		}
+		SetPhase(o, v1alpha1.PhaseOrdered, msg)
 	}
 	if o.Status.Phase.Terminal() {
 		return ctrl.Result{}, nil
