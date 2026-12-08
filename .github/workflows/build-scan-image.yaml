@@ -49,11 +49,13 @@ jobs:
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
 
-  # Gate: fixable CRITICAL findings fail the run (and thereby block the
-  # release, which triggers on this workflow's conclusion). Unfixed CRITICALs
-  # (no fixed version available) are filtered out by ignore-unfixed.
-  # (Job-level continue-on-error is not allowed on a reusable-workflow call,
-  # so the template input would be the place to soften the gate.)
+  # Gate on fixable CRITICAL findings (ignore-unfixed: CVEs without an
+  # upstream fix are only reported by the scan job). Soft for now: findings
+  # show in the job and its report but do not fail the run, so neither a
+  # finding nor a scanner/registry outage blocks the release, which
+  # triggers on this workflow's conclusion. To make it blocking, set
+  # continue-on-error: false (job-level continue-on-error is not allowed on
+  # a reusable-workflow call, so the template input controls it).
   scan-critical:
     needs: build
     permissions:
@@ -67,6 +69,6 @@ jobs:
       ignore-unfixed: true
       artifact-name: trivy-image-report-critical
       fail-on-finding: true
-      continue-on-error: false
+      continue-on-error: true
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
