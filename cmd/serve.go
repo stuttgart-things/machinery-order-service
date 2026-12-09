@@ -204,6 +204,7 @@ func serve(ctx context.Context) error {
 		LeaderElectionNamespace: ns,
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
 			&v1alpha1.Order{}: {Namespaces: map[string]cache.Config{ns: {}}},
+			&v1alpha1.Message{}: {Namespaces: map[string]cache.Config{ns: {}}},
 		}},
 	})
 	if err != nil {

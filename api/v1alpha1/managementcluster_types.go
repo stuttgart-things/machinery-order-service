@@ -253,8 +253,9 @@ type ManagementClusterSpec struct {
 
 // Notifications routes the order messages of a cluster.
 type Notifications struct {
-	// Disabled sends no messages for this cluster's orders, also not to the
-	// global omni-pitcher.
+	// Disabled pitches no messages for this cluster's orders to homerun2,
+	// also not to the global omni-pitcher. The service's inbox (#73) still
+	// gets them.
 	// +optional
 	Disabled bool `json:"disabled,omitempty"`
 	// Homerun is the lab's homerun2 omni-pitcher, in place of the global one.

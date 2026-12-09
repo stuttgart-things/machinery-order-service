@@ -404,11 +404,34 @@ spec:
     homerun:
       url: https://homerun2-omni-pitcher.labul.example
       tokenSecretRef: {name: homerun-labul}   # key "token", service namespace
-    # disabled: true                          # no messages for this cluster
+    # disabled: true                          # no homerun2 pitches (the inbox still gets them)
 ```
 
 Delivery to people (mail through homerun2-notification-catcher and Mailpit,
 an inbox in the UI) builds on these messages (#73).
+
+## Inbox
+
+Every message also lands in the service's inbox (#73), whether or not a
+homerun2 is configured: a `Message` object (`kubectl get msg`) named
+`<order>-<timeline index>`, owned by the Order (deleting the Order deletes
+its messages; a Dismissed order keeps them).
+
+| View | Shows | Who |
+|---|---|---|
+| `mine` (default) | messages for the caller, or about orders the caller placed | everyone |
+| `group` | messages for one of the caller's groups (ZITADEL project roles in the token, at read time) | everyone |
+| `all` | every message | admins (`AUTH_ADMIN_ROLES`) |
+
+Read marks are per user (`status.readBy`): reading a group message does not
+mark it read for the rest of the group. Without auth every view shows
+everything.
+
+- UI: `ui/inbox?view=mine|group|all` (refreshes every 30s), "Inbox (n)" in
+  the order list's tabs.
+- REST: `GET /api/v1/messages?view=…&unread=true`,
+  `POST /api/v1/messages/{id}/read`.
+- gRPC: `ListMessages`, `MarkMessageRead`.
 
 ## Usage text
 

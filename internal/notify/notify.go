@@ -36,6 +36,12 @@ type Message struct {
 	AssigneeName    string `json:"assigneename,omitempty"`
 	Artifacts       string `json:"artifacts,omitempty"`
 	URL             string `json:"url,omitempty"`
+
+	// Seq is the index of the timeline entry the message is about (not
+	// pitched; the inbox names its Message after it, #73).
+	Seq int `json:"-"`
+	// Phase is that entry's phase (not pitched).
+	Phase v1alpha1.Phase `json:"-"`
 }
 
 // Target is an omni-pitcher: its base URL (/pitch is appended) and bearer
@@ -105,8 +111,10 @@ func Messages(o *v1alpha1.Order, from int, uiURL string) []Message {
 		from = 0
 	}
 	var out []Message
-	for _, h := range o.Status.History[min(from, len(o.Status.History)):] {
+	for i := min(from, len(o.Status.History)); i < len(o.Status.History); i++ {
+		h := o.Status.History[i]
 		if m, ok := message(o, h, uiURL); ok {
+			m.Seq, m.Phase = i, h.Phase
 			out = append(out, m)
 		}
 	}

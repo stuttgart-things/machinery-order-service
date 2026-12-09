@@ -35,6 +35,8 @@ const (
 	OrderService_CancelOrder_FullMethodName            = "/order.v1.OrderService/CancelOrder"
 	OrderService_TeardownOrder_FullMethodName          = "/order.v1.OrderService/TeardownOrder"
 	OrderService_DismissOrder_FullMethodName           = "/order.v1.OrderService/DismissOrder"
+	OrderService_ListMessages_FullMethodName           = "/order.v1.OrderService/ListMessages"
+	OrderService_MarkMessageRead_FullMethodName        = "/order.v1.OrderService/MarkMessageRead"
 	OrderService_ListManagementClusters_FullMethodName = "/order.v1.OrderService/ListManagementClusters"
 	OrderService_ListTemplates_FullMethodName          = "/order.v1.OrderService/ListTemplates"
 	OrderService_GetTemplate_FullMethodName            = "/order.v1.OrderService/GetTemplate"
@@ -71,6 +73,13 @@ type OrderServiceClient interface {
 	DismissOrder(ctx context.Context, in *DismissOrderRequest, opts ...grpc.CallOption) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
+	// ListMessages lists the caller's inbox (GET /api/v1/messages, #73):
+	// view mine (for the caller or about its orders), group (for one of its
+	// groups) or all (admins), newest first.
+	ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*ListMessagesResponse, error)
+	// MarkMessageRead marks a message read for the caller
+	// (POST /api/v1/messages/{id}/read).
+	MarkMessageRead(ctx context.Context, in *MarkMessageReadRequest, opts ...grpc.CallOption) (*Message, error)
 	ListManagementClusters(ctx context.Context, in *ListManagementClustersRequest, opts ...grpc.CallOption) (*ListManagementClustersResponse, error)
 	// ListTemplates lists the templates the caller may order, as
 	// claim-machinery-api serves them with the caller's token (role filter and
@@ -171,6 +180,26 @@ func (c *orderServiceClient) DismissOrder(ctx context.Context, in *DismissOrderR
 	return out, nil
 }
 
+func (c *orderServiceClient) ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*ListMessagesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMessagesResponse)
+	err := c.cc.Invoke(ctx, OrderService_ListMessages_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orderServiceClient) MarkMessageRead(ctx context.Context, in *MarkMessageReadRequest, opts ...grpc.CallOption) (*Message, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Message)
+	err := c.cc.Invoke(ctx, OrderService_MarkMessageRead_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *orderServiceClient) ListManagementClusters(ctx context.Context, in *ListManagementClustersRequest, opts ...grpc.CallOption) (*ListManagementClustersResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListManagementClustersResponse)
@@ -232,6 +261,13 @@ type OrderServiceServer interface {
 	DismissOrder(context.Context, *DismissOrderRequest) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
+	// ListMessages lists the caller's inbox (GET /api/v1/messages, #73):
+	// view mine (for the caller or about its orders), group (for one of its
+	// groups) or all (admins), newest first.
+	ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error)
+	// MarkMessageRead marks a message read for the caller
+	// (POST /api/v1/messages/{id}/read).
+	MarkMessageRead(context.Context, *MarkMessageReadRequest) (*Message, error)
 	ListManagementClusters(context.Context, *ListManagementClustersRequest) (*ListManagementClustersResponse, error)
 	// ListTemplates lists the templates the caller may order, as
 	// claim-machinery-api serves them with the caller's token (role filter and
@@ -273,6 +309,12 @@ func (UnimplementedOrderServiceServer) TeardownOrder(context.Context, *TeardownO
 }
 func (UnimplementedOrderServiceServer) DismissOrder(context.Context, *DismissOrderRequest) (*Order, error) {
 	return nil, status.Error(codes.Unimplemented, "method DismissOrder not implemented")
+}
+func (UnimplementedOrderServiceServer) ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListMessages not implemented")
+}
+func (UnimplementedOrderServiceServer) MarkMessageRead(context.Context, *MarkMessageReadRequest) (*Message, error) {
+	return nil, status.Error(codes.Unimplemented, "method MarkMessageRead not implemented")
 }
 func (UnimplementedOrderServiceServer) ListManagementClusters(context.Context, *ListManagementClustersRequest) (*ListManagementClustersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListManagementClusters not implemented")
@@ -423,6 +465,42 @@ func _OrderService_DismissOrder_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrderService_ListMessages_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMessagesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).ListMessages(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_ListMessages_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).ListMessages(ctx, req.(*ListMessagesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrderService_MarkMessageRead_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MarkMessageReadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).MarkMessageRead(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_MarkMessageRead_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).MarkMessageRead(ctx, req.(*MarkMessageReadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _OrderService_ListManagementClusters_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListManagementClustersRequest)
 	if err := dec(in); err != nil {
@@ -507,6 +585,14 @@ var OrderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DismissOrder",
 			Handler:    _OrderService_DismissOrder_Handler,
+		},
+		{
+			MethodName: "ListMessages",
+			Handler:    _OrderService_ListMessages_Handler,
+		},
+		{
+			MethodName: "MarkMessageRead",
+			Handler:    _OrderService_MarkMessageRead_Handler,
 		},
 		{
 			MethodName: "ListManagementClusters",

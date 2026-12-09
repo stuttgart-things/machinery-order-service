@@ -31,6 +31,13 @@ func TestNotifyLifecycle(t *testing.T) {
 		t.Fatalf("PROpen message %+v", m)
 	}
 
+	// #73: the same message in the inbox, owned by the order
+	msg := waitMessage(t, e, "ord-00000000n001", v1alpha1.PhasePROpen)
+	if msg.Spec.Recipient != "group:default/note-team" || msg.Spec.OrderID != "ord-00000000n001" ||
+		len(msg.OwnerReferences) != 1 || msg.OwnerReferences[0].Name != "ord-00000000n001" || msg.Spec.Title != m.Title {
+		t.Fatalf("inbox message %+v", msg)
+	}
+
 	e.git.Merge(e.git.Pulls()[0].Number)
 	e.machinery.Set("NativeVsphereVM", "default", "note-vm", machinery.Resource{Ready: true, Address: "10.31.103.9"})
 	e.wait(t, "ord-00000000n001", "Ready", phase(v1alpha1.PhaseReady))
@@ -76,6 +83,8 @@ func TestNotifyClusterTarget(t *testing.T) {
 	if got := e.sent.For("ord-00000000n003"); len(got) != 0 {
 		t.Fatalf("disabled cluster sent %+v", got)
 	}
+	// no homerun2 pitch, but the inbox has it
+	waitMessage(t, e, "ord-00000000n003", v1alpha1.PhasePROpen)
 }
 
 func setNotifications(t *testing.T, e *env, n *v1alpha1.Notifications) {
@@ -149,4 +158,22 @@ func TestUsageWhileReady(t *testing.T) {
 	e.wait(t, "ord-00000000u001", "Deleted without usage", func(o *v1alpha1.Order) bool {
 		return o.Status.Phase == v1alpha1.PhaseDeleted && o.Status.Usage == nil
 	})
+}
+
+func waitMessage(t *testing.T, e *env, order string, p v1alpha1.Phase) *v1alpha1.Message {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var list v1alpha1.MessageList
+		if err := e.c.List(context.Background(), &list, client.InNamespace("default"), client.MatchingLabels{v1alpha1.OrderIDKey: order}); err == nil {
+			for i := range list.Items {
+				if list.Items[i].Spec.Phase == p {
+					return &list.Items[i]
+				}
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%s: no %s message in the inbox", order, p)
+	return nil
 }

@@ -43,6 +43,13 @@ service OrderService {
   rpc DismissOrder(DismissOrderRequest) returns (Order);
   // ListManagementClusters lists where orders can go
   // (GET /api/v1/management-clusters).
+  // ListMessages lists the caller's inbox (GET /api/v1/messages, #73):
+  // view mine (for the caller or about its orders), group (for one of its
+  // groups) or all (admins), newest first.
+  rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse);
+  // MarkMessageRead marks a message read for the caller
+  // (POST /api/v1/messages/{id}/read).
+  rpc MarkMessageRead(MarkMessageReadRequest) returns (Message);
   rpc ListManagementClusters(ListManagementClustersRequest) returns (ListManagementClustersResponse);
   // ListTemplates lists the templates the caller may order, as
   // claim-machinery-api serves them with the caller's token (role filter and
@@ -269,6 +276,38 @@ message Order {
   // usage is how to use what the order built (#72), set while it is Ready
   // (GET /api/v1/orders/{id}/usage).
   Usage usage = 23;
+}
+
+message ListMessagesRequest {
+  // view is mine (default), group or all.
+  string view = 1;
+  bool unread_only = 2;
+}
+
+message ListMessagesResponse {
+  repeated Message messages = 1;
+}
+
+message MarkMessageReadRequest {
+  string id = 1;
+}
+
+// Message is a message about an order in the inbox (#73).
+message Message {
+  string id = 1;
+  string order_id = 2;
+  // recipient is user:default/<name> or group:default/<team>.
+  string recipient = 3;
+  string requested_by = 4;
+  string phase = 5;
+  string title = 6;
+  // text is Markdown.
+  string text = 7;
+  string severity = 8;
+  string url = 9;
+  google.protobuf.Timestamp time = 10;
+  // read is the caller's own read mark.
+  bool read = 11;
 }
 
 message Usage {

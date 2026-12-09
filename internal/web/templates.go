@@ -100,6 +100,7 @@ var listTmpl = template.Must(template.New("list").Funcs(funcs).Parse(rowDef + ro
         <nav class="tabs">
             <a href="ui/"{{if not .View.All}} class="active"{{end}}>My orders</a>
             <a href="ui/?scope=all"{{if .View.All}} class="active"{{end}}>{{if .View.Admin}}All orders{{else}}All I may see{{end}}</a>
+            <a href="ui/inbox">Inbox{{with .Unread}} ({{.}}){{end}}</a>
         </nav>
         {{if .View.All}}
         <form class="filters" method="get" action="ui/">

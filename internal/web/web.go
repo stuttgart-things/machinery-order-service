@@ -9,6 +9,7 @@
 //	                    neither list shows Dismissed orders
 //	ui/orders/{id}      Order detail: timeline, files, PR/commit, order ID, Cancel, Tear down,
 //	                    Dismiss (Failed/Cancelled with nothing left)
+//	ui/inbox            messages about orders: Mine / Group / All (#73)
 //	ui/manifest.json    sthings-portal manifest (no login)
 //	ui/fragment/orders  portal overview fragment: my orders by state, newest
 //
@@ -58,6 +59,9 @@ func (u *UI) Register(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/cancel", u.cancel)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/teardown", u.teardown)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/dismiss", u.dismiss)
+	mux.HandleFunc("GET "+prefix+"/ui/inbox", u.inbox)
+	mux.HandleFunc("GET "+prefix+"/ui/inbox/rows", u.inboxRows)
+	mux.HandleFunc("POST "+prefix+"/ui/inbox/{id}/read", u.inboxRead)
 	mux.HandleFunc("GET "+prefix+"/ui/manifest.json", u.manifest)
 	mux.HandleFunc("GET "+prefix+"/ui/fragment/orders", u.ordersFragment)
 	mux.Handle("GET "+prefix+"/ui/static/", http.StripPrefix(prefix+"/ui/", http.FileServerFS(staticFS)))
@@ -222,7 +226,7 @@ func (u *UI) list(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	render(w, listTmpl, map[string]any{"Page": u.page(r, c), "Rows": rows, "View": v})
+	render(w, listTmpl, map[string]any{"Page": u.page(r, c), "Rows": rows, "View": v, "Unread": u.API.Unread(r.Context(), c)})
 }
 
 func (u *UI) rows(w http.ResponseWriter, r *http.Request) {
@@ -507,6 +511,7 @@ func infoKeys(m map[string]string) []string {
 
 var funcs = template.FuncMap{
 	"phaseClass": phaseClass,
+	"sevClass":   sevClass,
 	"timeline":   timeline,
 	"ago":        ago,
 	"infoKeys":   infoKeys,
@@ -526,4 +531,17 @@ var funcs = template.FuncMap{
 		}
 		return s
 	},
+}
+
+// sevClass is the pill class of a message severity.
+func sevClass(sev string) string {
+	switch sev {
+	case "success":
+		return "ok"
+	case "error":
+		return "bad"
+	case "warning":
+		return "warn"
+	}
+	return "busy"
 }

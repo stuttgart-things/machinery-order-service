@@ -156,6 +156,8 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/cancel", s.cancel)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/teardown", s.teardown)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/dismiss", s.dismiss)
+		mux.HandleFunc("GET "+p+"/api/v1/messages", s.listMessages)
+		mux.HandleFunc("POST "+p+"/api/v1/messages/{id}/read", s.readMessage)
 		mux.HandleFunc("POST "+p+"/api/v1/recover", s.recover)
 		mux.HandleFunc("POST "+p+"/api/v1/adopt", s.adopt)
 		mux.HandleFunc("GET "+p+"/api/v1/management-clusters", s.clusters)

@@ -305,8 +305,9 @@ spec:
                 properties:
                   disabled:
                     description: |-
-                      Disabled sends no messages for this cluster's orders, also not to the
-                      global omni-pitcher.
+                      Disabled pitches no messages for this cluster's orders to homerun2,
+                      also not to the global omni-pitcher. The service's inbox (#73) still
+                      gets them.
                     type: boolean
                   homerun:
                     description: Homerun is the lab's homerun2 omni-pitcher, in place

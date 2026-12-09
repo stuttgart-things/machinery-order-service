@@ -2,12 +2,15 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
@@ -18,17 +21,23 @@ import (
 // notifyTimeout bounds one pitch; the reconcile waits for it.
 const notifyTimeout = 5 * time.Second
 
-// notify pitches the messages for the timeline entries of o from index from
-// on (#72). Best effort: a failure is logged, the order goes on.
+// notify puts the messages for the timeline entries of o from index from
+// on into the inbox (#73) and pitches them to homerun2 (#72). Best effort:
+// a failure is logged, the order goes on.
 func (r *OrderReconciler) notify(ctx context.Context, o *v1alpha1.Order, from int) {
-	if r.Notify == nil {
-		return
-	}
 	msgs := notify.Messages(o, from, r.PublicURL)
 	if len(msgs) == 0 {
 		return
 	}
 	logger := log.FromContext(ctx)
+	for _, m := range msgs {
+		if err := r.store(ctx, o, m); err != nil {
+			logger.Error(err, "order message not stored in the inbox", "title", m.Title)
+		}
+	}
+	if r.Notify == nil {
+		return
+	}
 	t, ok, err := r.notifyTarget(ctx, o)
 	if err != nil {
 		logger.Error(err, "order messages not sent")
@@ -47,6 +56,32 @@ func (r *OrderReconciler) notify(ctx context.Context, o *v1alpha1.Order, from in
 		}
 		logger.Info("order message sent", "title", m.Title, "to", m.AssigneeName)
 	}
+}
+
+// store writes m as a Message owned by o, named after the timeline entry,
+// so a repeated step does not store it twice.
+func (r *OrderReconciler) store(ctx context.Context, o *v1alpha1.Order, m notify.Message) error {
+	msg := &v1alpha1.Message{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: fmt.Sprintf("%s-%d", o.Name, m.Seq), Namespace: o.Namespace,
+			Labels: map[string]string{v1alpha1.OrderIDKey: o.Name},
+		},
+		Spec: v1alpha1.MessageSpec{
+			OrderID: o.Name, Recipient: m.AssigneeName, RequestedBy: o.Spec.RequestedBy,
+			Phase: m.Phase, Title: m.Title, Text: m.Message, Severity: m.Severity, URL: m.URL,
+			Time: o.Status.History[m.Seq].Time,
+		},
+	}
+	if len(msg.Spec.Text) > 20000 {
+		msg.Spec.Text = msg.Spec.Text[:20000]
+	}
+	if err := controllerutil.SetControllerReference(o, msg, r.Scheme()); err != nil {
+		return err
+	}
+	if err := r.Create(ctx, msg); err != nil && !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	return nil
 }
 
 // notifyTarget is the order's cluster's omni-pitcher, else the global one;
