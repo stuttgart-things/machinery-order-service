@@ -1,0 +1,228 @@
+// Package notify tells people about their orders (#72): one homerun2
+// message per phase change that needs them (PR open, Ready, Failed,
+// teardown PR open, Deleted), pitched to a homerun2 omni-pitcher. Delivery
+// to a person (mail, inbox) is homerun2's catchers' and #73's business.
+//
+// Sending is best effort, as in claim-machinery-api: a message that cannot
+// be pitched is logged and not retried, and it never holds up an order.
+package notify
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+)
+
+// System is the homerun2 system of every message.
+const System = "machinery-order-service"
+
+// Message is a homerun2 omni-pitcher /pitch message (the fields
+// claim-machinery-api's internal/notify sends).
+type Message struct {
+	Title           string `json:"title"`
+	Message         string `json:"message"`
+	Severity        string `json:"severity,omitempty"`
+	Author          string `json:"author,omitempty"`
+	Timestamp       string `json:"timestamp,omitempty"`
+	System          string `json:"system,omitempty"`
+	Tags            string `json:"tags,omitempty"`
+	AssigneeAddress string `json:"assigneeaddress,omitempty"`
+	AssigneeName    string `json:"assigneename,omitempty"`
+	Artifacts       string `json:"artifacts,omitempty"`
+	URL             string `json:"url,omitempty"`
+}
+
+// Target is an omni-pitcher: its base URL (/pitch is appended) and bearer
+// token.
+type Target struct {
+	URL   string
+	Token string
+}
+
+// Sender pitches a message to a target.
+type Sender interface {
+	Send(ctx context.Context, t Target, m Message) error
+}
+
+// HTTP is the Sender for a real omni-pitcher.
+type HTTP struct {
+	// Client defaults to one with a 10s timeout.
+	Client *http.Client
+}
+
+// Send posts m to t's /pitch.
+func (h HTTP) Send(ctx context.Context, t Target, m Message) error {
+	body, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.URL, "/")+"/pitch", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if t.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+t.Token)
+	}
+	c := h.Client
+	if c == nil {
+		c = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("omni-pitcher answered %s", resp.Status)
+	}
+	return nil
+}
+
+// Recipient is who a message about o is for: the owner (user:… or
+// group:…), else the orderer.
+func Recipient(o *v1alpha1.Order) string {
+	if owner := o.OwnerParameter(); owner != "" {
+		return owner
+	}
+	if o.Status.Owner != "" {
+		return o.Status.Owner
+	}
+	return o.Spec.RequestedBy
+}
+
+// Messages are the messages for the timeline entries of o from index from
+// on (the phases one status update added). uiURL is the service's external
+// URL with its base path; "" leaves the order link out.
+func Messages(o *v1alpha1.Order, from int, uiURL string) []Message {
+	if from < 0 {
+		from = 0
+	}
+	var out []Message
+	for _, h := range o.Status.History[min(from, len(o.Status.History)):] {
+		if m, ok := message(o, h, uiURL); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Message, bool) {
+	link := ""
+	if uiURL != "" {
+		link = strings.TrimRight(uiURL, "/") + "/ui/orders/" + o.Name
+	}
+	m := Message{
+		System:       System,
+		Author:       System,
+		Timestamp:    h.Time.UTC().Format(time.RFC3339),
+		AssigneeName: Recipient(o),
+		URL:          link,
+	}
+	what := subject(o)
+	switch h.Phase {
+	case v1alpha1.PhasePROpen:
+		if o.Spec.Recovered != nil {
+			// rebuilt from git: the PR was announced when it was opened
+			return m, false
+		}
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Order %s: pull request open", o.Name)
+		pr := prOf(o.Status.Delivery)
+		if pr != nil {
+			m.URL = pr.URL
+		}
+		m.Message = fmt.Sprintf("%s waits for its pull request%s.", what, prText(pr, o.Spec.AutoMerge != nil))
+	case v1alpha1.PhaseReady:
+		if o.Spec.Recovered != nil {
+			// it was Ready before the Order was rebuilt
+			return m, false
+		}
+		m.Severity = "success"
+		m.Title = fmt.Sprintf("Order %s is Ready", o.Name)
+		m.Message = what + " is Ready"
+		if mc := cluster(o); mc != "" {
+			m.Message += " on " + mc
+		}
+		m.Message += "."
+		if l := o.Status.Live; l != nil && l.Address != "" {
+			m.Message += " Address: " + l.Address + "."
+		}
+	case v1alpha1.PhaseFailed:
+		m.Severity = "error"
+		m.Title = fmt.Sprintf("Order %s failed", o.Name)
+		m.Message = fmt.Sprintf("%s failed: %s", what, h.Message)
+	case v1alpha1.PhaseTeardownPROpen:
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Order %s: teardown pull request open", o.Name)
+		var pr *v1alpha1.PullRequest
+		if o.Status.Teardown != nil {
+			pr = prOf(o.Status.Teardown.Delivery)
+		}
+		if pr != nil {
+			m.URL = pr.URL
+		}
+		auto := o.Spec.Teardown != nil && o.Spec.Teardown.AutoMerge != nil
+		m.Message = fmt.Sprintf("The teardown of %s waits for its pull request%s.", what, prText(pr, auto))
+	case v1alpha1.PhaseDeleted:
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Order %s: deleted", o.Name)
+		m.Message = h.Message
+		if m.Message == "" {
+			m.Message = what + " is deleted."
+		}
+	default:
+		return m, false
+	}
+	m.Tags = tags(o, h.Phase)
+	return m, true
+}
+
+func subject(o *v1alpha1.Order) string {
+	if x := o.Status.XRRef; x != nil && x.Kind != "" {
+		return fmt.Sprintf("%s %s (order %s)", x.Kind, x.Name, o.Name)
+	}
+	return "Order " + o.Name
+}
+
+func cluster(o *v1alpha1.Order) string {
+	if p := o.Status.Placement; p != nil && p.ManagementCluster != "" {
+		return p.ManagementCluster
+	}
+	return o.Spec.Placement.ManagementCluster
+}
+
+func prOf(d *v1alpha1.DeliveryStatus) *v1alpha1.PullRequest {
+	if d == nil {
+		return nil
+	}
+	return d.PullRequest
+}
+
+func prText(pr *v1alpha1.PullRequest, autoMerge bool) string {
+	s := ""
+	if pr != nil {
+		s = fmt.Sprintf(" #%d (%s)", pr.Number, pr.URL)
+	}
+	if autoMerge {
+		return s + ": the service merges it once its checks pass"
+	}
+	return s + ": please review and merge it"
+}
+
+func tags(o *v1alpha1.Order, p v1alpha1.Phase) string {
+	t := []string{"order", strings.ToLower(string(p))}
+	if mc := cluster(o); mc != "" {
+		t = append(t, mc)
+	}
+	if x := o.Status.XRRef; x != nil && x.Kind != "" {
+		t = append(t, x.Kind)
+	}
+	return strings.Join(t, ",")
+}

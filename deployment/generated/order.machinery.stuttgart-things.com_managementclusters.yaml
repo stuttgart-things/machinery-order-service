@@ -298,6 +298,44 @@ spec:
                 required:
                 - endpoint
                 type: object
+              notifications:
+                description: |-
+                  Notifications is where the messages about this cluster's orders go
+                  (#72). Unset: the service's global omni-pitcher (HOMERUN_URL), if any.
+                properties:
+                  disabled:
+                    description: |-
+                      Disabled sends no messages for this cluster's orders, also not to the
+                      global omni-pitcher.
+                    type: boolean
+                  homerun:
+                    description: Homerun is the lab's homerun2 omni-pitcher, in place
+                      of the global one.
+                    properties:
+                      tokenSecretRef:
+                        description: TokenSecretRef holds the omni-pitcher's bearer
+                          token, if it wants one.
+                        properties:
+                          key:
+                            default: token
+                            type: string
+                          name:
+                            type: string
+                          namespace:
+                            description: Namespace defaults to the service's namespace.
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      url:
+                        description: URL is the omni-pitcher's base URL; the service
+                          posts to <url>/pitch.
+                        pattern: ^https?://
+                        type: string
+                    required:
+                    - url
+                    type: object
+                type: object
               orderRoles:
                 description: |-
                   OrderRoles are the roles (the caller's token roles, as a template's

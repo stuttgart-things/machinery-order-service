@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery/machinerytest"
+	"github.com/stuttgart-things/machinery-order-service/internal/notify"
 	"github.com/stuttgart-things/machinery-order-service/internal/render/rendertest"
 )
 
@@ -41,6 +43,38 @@ type env struct {
 	git       *githubfake.Server
 	renderer  *rendertest.Fake
 	machinery *machinerytest.Fake
+	sent      *sentMessages
+}
+
+// sentMessages records the order messages the reconciler pitches.
+type sentMessages struct {
+	mu   sync.Mutex
+	msgs []sentMessage
+}
+
+type sentMessage struct {
+	Target notify.Target
+	notify.Message
+}
+
+func (s *sentMessages) Send(_ context.Context, t notify.Target, m notify.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.msgs = append(s.msgs, sentMessage{t, m})
+	return nil
+}
+
+// For are the messages sent about order name so far.
+func (s *sentMessages) For(name string) []sentMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []sentMessage
+	for _, m := range s.msgs {
+		if strings.Contains(m.URL, name) || strings.Contains(m.Title, name) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // assetsDir finds the envtest binaries: KUBEBUILDER_ASSETS, else
@@ -98,6 +132,7 @@ func startEnv(t *testing.T, health bool) *env {
 		}),
 		renderer:  &rendertest.Fake{},
 		machinery: &machinerytest.Fake{},
+		sent:      &sentMessages{},
 	}
 	t.Cleanup(e.git.Close)
 	gh, err := delivery.New(e.git.URL, http.DefaultClient)
@@ -132,6 +167,7 @@ func (e *env) startManager(t *testing.T) {
 		Renderer: e.renderer, Git: gh, Machinery: e.machinery, Namespace: "default",
 		PRPoll: 100 * time.Millisecond, LivePoll: 100 * time.Millisecond, ReadyPoll: 100 * time.Millisecond,
 		AutoMergeSettle: 2 * time.Second,
+		Notify:          e.sent, Homerun: notify.Target{URL: "http://homerun.global"}, PublicURL: "https://orders.example/orders",
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)

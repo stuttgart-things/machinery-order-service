@@ -100,6 +100,11 @@ API (`apiRunnable`, every replica).
 - `internal/web` - UI stage 1 (`ui/` my orders, `ui/?scope=all` everything the
   caller may see, filter/sort by group via `api.Groups`), clusterbook style (`pageHead`, `--hr-*`,
   relative URLs against `<base href>`), htmx vendored in `static/`.
+- `internal/notify` - homerun2 order messages (#72): `Messages` (timeline
+  entries from an index on, only PROpen/Ready/Failed/TeardownPROpen/Deleted;
+  recovered orders skip PROpen/Ready), `Recipient` (owner, else orderer),
+  `HTTP` sender. The controller (`notify.go`) sends after the status update,
+  to the cluster's `spec.notifications.homerun`, else `HOMERUN_URL`.
 - `internal/ghauth` - GitHub App installation token or static token.
 
 ## Deployment and CI

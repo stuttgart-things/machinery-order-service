@@ -29,6 +29,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/ghauth"
 	"github.com/stuttgart-things/machinery-order-service/internal/grpcapi"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
+	"github.com/stuttgart-things/machinery-order-service/internal/notify"
 	"github.com/stuttgart-things/machinery-order-service/internal/render"
 	"github.com/stuttgart-things/machinery-order-service/internal/web"
 )
@@ -214,6 +215,10 @@ func serve(ctx context.Context) error {
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
 		Renderer: renderer, Git: git, Machinery: dialer, Namespace: ns,
 		PRPoll: prPoll, LivePoll: livePoll,
+		// #72: per cluster spec.notifications.homerun, else this one
+		Notify:    notify.HTTP{},
+		Homerun:   notify.Target{URL: os.Getenv("HOMERUN_URL"), Token: strings.TrimSpace(os.Getenv("HOMERUN_AUTH_TOKEN"))},
+		PublicURL: os.Getenv("PUBLIC_URL"),
 	}).SetupWithManager(mgr); err != nil {
 		return err
 	}

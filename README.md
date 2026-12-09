@@ -377,9 +377,38 @@ order goes from Merged to Building once machinery sees its XR.
 | `LEADER_ELECT` | leader election for the controller (the API runs on every replica) | off |
 | `PR_POLL_INTERVAL`, `LIVE_POLL_INTERVAL` | how often PR/Flux and machinery are checked | `1m`, `30s` |
 | `LOG_FORMAT`, `DEBUG` | `json`; debug logging | text, off |
+| `HOMERUN_URL`, `HOMERUN_AUTH_TOKEN` | global homerun2 omni-pitcher for order messages (a ManagementCluster's `spec.notifications.homerun` wins) | off |
+| `PUBLIC_URL` | the service's external URL with its base path, for the order link in messages | - |
 
 The GitHub App needs `contents: write` and `pull_requests: write` on the
 GitOps repository; for auto-merge also `checks: read` and `statuses: read`.
+
+## Notifications
+
+The service pitches one homerun2 message per phase change that needs the
+recipient (#72): `PROpen` (please review and merge PR #n; with auto-merge,
+that the service merges it), `Ready` (cluster, address), `Failed` (the
+reason), `TeardownPROpen` and `Deleted`. Other phases and notes within a
+phase send nothing. The recipient (`assigneename`) is the order's owner
+(`user:…` or `group:…`), else the orderer. Each message goes out once,
+after the status update that records the phase; sending is best effort (a
+failed pitch is logged, not retried). An Order rebuilt by recovery does not
+announce `PROpen` or `Ready` again.
+
+Each lab has its own homerun2, so a ManagementCluster names its own
+omni-pitcher, otherwise `HOMERUN_URL` is used:
+
+```yaml
+spec:
+  notifications:
+    homerun:
+      url: https://homerun2-omni-pitcher.labul.example
+      tokenSecretRef: {name: homerun-labul}   # key "token", service namespace
+    # disabled: true                          # no messages for this cluster
+```
+
+Delivery to people (mail through homerun2-notification-catcher and Mailpit,
+an inbox in the UI) builds on these messages (#73).
 
 ## Auto-merge
 

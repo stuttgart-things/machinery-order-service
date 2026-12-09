@@ -63,6 +63,13 @@ schema MachineryOrderService:
     debug: bool = False
     prPollInterval: str = ""
     livePollInterval: str = ""
+    # Order messages (#72): the global homerun2 omni-pitcher (HOMERUN_URL;
+    # its token HOMERUN_AUTH_TOKEN from existingSecretName). A
+    # ManagementCluster's spec.notifications.homerun takes its place.
+    homerunUrl: str = ""
+    # The service's external URL with its base path (PUBLIC_URL), for the
+    # order link in the messages.
+    publicUrl: str = ""
 
     # Auth (ZITADEL), as in claim-machinery-api; empty issuer = orders open.
     authOidcIssuer: str = ""

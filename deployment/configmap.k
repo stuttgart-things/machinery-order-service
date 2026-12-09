@@ -19,6 +19,10 @@ _env = {
         DEBUG: "true"
     if config.basePath:
         BASE_PATH: config.basePath
+    if config.homerunUrl:
+        HOMERUN_URL: config.homerunUrl
+    if config.publicUrl:
+        PUBLIC_URL: config.publicUrl
     if config.githubApiUrl:
         GITHUB_API_URL: config.githubApiUrl
     if config.prPollInterval:
