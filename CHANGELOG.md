@@ -1,3 +1,10 @@
+# [0.24.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.23.0...v0.24.0) (2026-12-09)
+
+
+### Features
+
+* **usage:** status.usage, how to use what an order built ([#72](https://github.com/stuttgart-things/machinery-order-service/issues/72)) ([#75](https://github.com/stuttgart-things/machinery-order-service/issues/75)) ([6b5a630](https://github.com/stuttgart-things/machinery-order-service/commit/6b5a63072f7eeb33e19586aec4f1e33ba9bf372c)), closes [claim-machinery-api#198](https://github.com/claim-machinery-api/issues/198)
+
 # [0.23.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.22.0...v0.23.0) (2026-12-09)
 
 
