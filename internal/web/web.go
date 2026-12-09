@@ -398,10 +398,14 @@ func phaseClass(p v1alpha1.Phase) string {
 }
 
 // timeline is every phase of the happy path, marked done/current/todo, plus
-// the terminal phase when the order ended off it.
+// the terminal phase when the order ended off it. A phase before the current
+// one that the order never recorded -- it went past it in one step, e.g.
+// Applied straight to Ready because the XR was Ready when first seen -- is
+// "skipped": shown like done (the path is complete), with a note instead of
+// a time, so it does not read as still to come.
 type step struct {
 	Phase   v1alpha1.Phase
-	State   string // done, current, todo
+	State   string // done, skipped, current, todo
 	Time    string
 	Message string
 	// Notes are history entries within the phase that did not change it
@@ -444,10 +448,13 @@ func timeline(o *v1alpha1.Order) []step {
 	if o.Spec.Teardown != nil {
 		phases = append(slices.Clone(phases), teardownPath...)
 	}
-	for _, p := range phases {
+	cur := slices.Index(phases, o.Status.Phase) // -1 when the order ended off the path
+	for i, p := range phases {
 		s := step{Phase: p, State: "todo"}
 		if h, ok := seen[p]; ok {
 			s.State, s.Time, s.Message = "done", h.Time.UTC().Format(time.DateTime), h.Message
+		} else if i < cur {
+			s.State, s.Message = "skipped", skippedNote(p)
 		}
 		s.Notes = notes[p]
 		if p == o.Status.Phase {
@@ -460,6 +467,17 @@ func timeline(o *v1alpha1.Order) []step {
 		out = append(out, step{Phase: o.Status.Phase, State: "current", Time: h.Time.UTC().Format(time.DateTime), Message: h.Message, Notes: notes[o.Status.Phase]})
 	}
 	return out
+}
+
+// skippedNote says why a phase the order went past has no time of its own.
+func skippedNote(p v1alpha1.Phase) string {
+	switch p {
+	case v1alpha1.PhaseBuilding:
+		return "passed straight through: the XR was already Ready when the service first saw it"
+	case v1alpha1.PhaseTearingDown:
+		return "passed straight through: the XR was already gone when the service first checked"
+	}
+	return "passed straight through, together with the next step"
 }
 
 func ago(t time.Time) string {

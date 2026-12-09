@@ -41,7 +41,7 @@ const styles = `<style>
         .grid dt { color: var(--hr-muted); }
         .timeline { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; }
         .timeline li { padding: 0.5rem 0.75rem; border-radius: 8px; border: 1px solid var(--hr-border); font-size: 0.8rem; min-width: 7rem; }
-        .timeline li.done { border-color: #22c55e; } .timeline li.current { border-color: var(--hr-accent); background: var(--hr-surface); }
+        .timeline li.done, .timeline li.skipped { border-color: #22c55e; } .timeline li.current { border-color: var(--hr-accent); background: var(--hr-surface); }
         .timeline li.todo { opacity: 0.5; } .timeline small { display: block; color: var(--hr-muted); }
         details { margin-bottom: 0.5rem; } summary { cursor: pointer; padding: 0.4rem 0; }
         pre { background: var(--hr-bg); border: 1px solid var(--hr-border); border-radius: 8px; padding: 0.75rem; overflow-x: auto; }

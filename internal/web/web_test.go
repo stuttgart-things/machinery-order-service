@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -502,5 +503,40 @@ func TestTimelineOwnerNote(t *testing.T) {
 	}
 	if n := strings.Count(d, "<strong>Ready</strong>"); n != 1 {
 		t.Errorf("Ready steps: %d", n)
+	}
+}
+
+// TestTimelineSkippedPhase: a phase the order went past in one step (Applied
+// straight to Ready, the XR Ready when first seen) is shown like done with a
+// note, not as still to come; phases after the current one stay todo, and an
+// order that ended off the path skips nothing.
+func TestTimelineSkippedPhase(t *testing.T) {
+	happy := []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseOrdered, Time: metav1.Now()},
+		{Phase: v1alpha1.PhasePlaced, Time: metav1.Now()},
+		{Phase: v1alpha1.PhasePROpen, Time: metav1.Now()},
+		{Phase: v1alpha1.PhaseMerged, Time: metav1.Now()},
+		{Phase: v1alpha1.PhaseApplied, Time: metav1.Now()},
+	}
+	ready := order("ord-s", "user:default/alice", v1alpha1.PhaseReady)
+	ready.Status.History = append(slices.Clone(happy), v1alpha1.PhaseTransition{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "ManagedNamespace demo is Ready"})
+	building := order("ord-b", "user:default/alice", v1alpha1.PhaseBuilding)
+	building.Status.History = append(slices.Clone(happy), v1alpha1.PhaseTransition{Phase: v1alpha1.PhaseBuilding, Time: metav1.Now()})
+	failed := order("ord-f", "user:default/alice", v1alpha1.PhaseFailed)
+	failed.Status.History = []v1alpha1.PhaseTransition{{Phase: v1alpha1.PhaseOrdered, Time: metav1.Now()}, {Phase: v1alpha1.PhaseFailed, Time: metav1.Now()}}
+	h, _ := handler(t, nil, ready, building, failed)
+
+	_, d := get(t, h, "/orders/ui/orders/ord-s", nil)
+	if !strings.Contains(d, `<li class="skipped"><strong>Building</strong>`) || !strings.Contains(d, "the XR was already Ready when the service first saw it") ||
+		!strings.Contains(d, `<li class="done"><strong>Applied</strong>`) || !strings.Contains(d, `<li class="current"><strong>Ready</strong>`) {
+		t.Errorf("ready order timeline:\n%s", d)
+	}
+	_, d = get(t, h, "/orders/ui/orders/ord-b", nil)
+	if strings.Contains(d, `class="skipped"`) || !strings.Contains(d, `<li class="todo"><strong>Ready</strong>`) {
+		t.Errorf("building order timeline:\n%s", d)
+	}
+	_, d = get(t, h, "/orders/ui/orders/ord-f", nil)
+	if strings.Contains(d, `class="skipped"`) {
+		t.Errorf("failed order timeline:\n%s", d)
 	}
 }
