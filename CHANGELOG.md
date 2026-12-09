@@ -1,3 +1,10 @@
+# [0.22.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.21.0...v0.22.0) (2026-12-09)
+
+
+### Features
+
+* **web:** a phase passed in one step shows as skipped, not still to come ([#70](https://github.com/stuttgart-things/machinery-order-service/issues/70)) ([#71](https://github.com/stuttgart-things/machinery-order-service/issues/71)) ([fd2ede7](https://github.com/stuttgart-things/machinery-order-service/commit/fd2ede7fe4131682dedf0746e97953136908ba03))
+
 # [0.21.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.20.1...v0.21.0) (2026-12-05)
 
 
