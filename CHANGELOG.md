@@ -1,3 +1,10 @@
+# [0.23.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.22.0...v0.23.0) (2026-12-09)
+
+
+### Features
+
+* **notify:** homerun2 message per order phase change ([#72](https://github.com/stuttgart-things/machinery-order-service/issues/72)) ([#74](https://github.com/stuttgart-things/machinery-order-service/issues/74)) ([8ae9cd0](https://github.com/stuttgart-things/machinery-order-service/commit/8ae9cd0ac7ea8eb49bf8223377e4b4e68bb13288))
+
 # [0.22.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.21.0...v0.22.0) (2026-12-09)
 
 
