@@ -104,3 +104,49 @@ func waitSent(t *testing.T, e *env, name string, n int) []sentMessage {
 	t.Fatalf("%s: want %d messages, got %+v", name, n, e.sent.For(name))
 	return nil
 }
+
+// #72 (b): while Ready the order carries the usage text (cluster part and
+// runtime part), the Ready message too; once the XR is gone, the text goes.
+func TestUsageWhileReady(t *testing.T) {
+	e := start(t)
+	e.cluster(t, false)
+	mc := &v1alpha1.ManagementCluster{}
+	if err := e.c.Get(context.Background(), client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.Usage = "Log in with `kubectl oidc-login`; VM **{{ .params.name }}** answers on {{ .live.address }}."
+	if err := e.c.Update(context.Background(), mc); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	e.order(t, "ord-00000000u001", `{"name":"use"}`)
+	e.wait(t, "ord-00000000u001", "PROpen", phase(v1alpha1.PhasePROpen))
+	e.git.Merge(e.git.Pulls()[0].Number)
+	e.machinery.Set("NativeVsphereVM", "default", "use-vm", machinery.Resource{Ready: true, Address: "10.31.103.5", Info: map[string]string{"cpu": "4"}})
+	o := e.wait(t, "ord-00000000u001", "Ready with usage", func(o *v1alpha1.Order) bool {
+		return o.Status.Phase == v1alpha1.PhaseReady && o.Status.Usage != nil
+	})
+	u := o.Status.Usage
+	if u.Error != "" || !strings.HasPrefix(u.Text, "Log in with `kubectl oidc-login`; VM **use** answers on 10.31.103.5.\n\n**NativeVsphereVM `use-vm`**") ||
+		!strings.Contains(u.Text, "- cpu: `4`") {
+		t.Fatalf("usage %+v", u)
+	}
+	ready := waitSent(t, e, "ord-00000000u001", 2)[1]
+	if !strings.Contains(ready.Message.Message, "VM **use** answers on 10.31.103.5") {
+		t.Fatalf("Ready message %+v", ready)
+	}
+	// polled again with nothing new: the text and its time stay
+	time.Sleep(400 * time.Millisecond)
+	if err := e.c.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "ord-00000000u001"}, o); err != nil {
+		t.Fatal(err)
+	}
+	if !o.Status.Usage.RenderedAt.Equal(&u.RenderedAt) {
+		t.Fatalf("re-rendered without a change: %v -> %v", u.RenderedAt, o.Status.Usage.RenderedAt)
+	}
+
+	e.machinery.Delete("NativeVsphereVM", "default", "use-vm")
+	e.wait(t, "ord-00000000u001", "Deleted without usage", func(o *v1alpha1.Order) bool {
+		return o.Status.Phase == v1alpha1.PhaseDeleted && o.Status.Usage == nil
+	})
+}

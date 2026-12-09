@@ -44,6 +44,7 @@ const styles = `<style>
         .timeline li.done, .timeline li.skipped { border-color: #22c55e; } .timeline li.current { border-color: var(--hr-accent); background: var(--hr-surface); }
         .timeline li.todo { opacity: 0.5; } .timeline small { display: block; color: var(--hr-muted); }
         details { margin-bottom: 0.5rem; } summary { cursor: pointer; padding: 0.4rem 0; }
+        pre.usage { white-space: pre-wrap; }
         pre { background: var(--hr-bg); border: 1px solid var(--hr-border); border-radius: 8px; padding: 0.75rem; overflow-x: auto; }
         button.danger { background: transparent; color: #ef4444; border: 1px solid #ef4444; border-radius: 6px; padding: 0.4rem 1rem; cursor: pointer; }
         .error { color: #ef4444; margin-top: 0.5rem; } .muted { color: var(--hr-muted); }
@@ -175,6 +176,11 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
       {{$info := .Info}}{{range infoKeys .Info}}<dt>{{.}}</dt><dd><code>{{index $info .}}</code></dd>{{end}}{{end}}
   </dl>
 </div>
+{{with .Status.Usage}}
+<h2>How to use</h2>
+<pre class="usage">{{.Text}}</pre>
+{{with .Error}}<p class="muted">The cluster's usage text could not be rendered: {{.}}</p>{{end}}
+{{end}}
 <h2>Timeline</h2>
 <ol class="timeline">{{range timeline .}}<li class="{{.State}}"><strong>{{.Phase}}</strong>{{with .Time}}<small>{{.}}</small>{{end}}{{with .Message}}<small>{{.}}</small>{{end}}{{range .Notes}}<small class="note">{{.}}</small>{{end}}</li>{{end}}</ol>
 {{end}}

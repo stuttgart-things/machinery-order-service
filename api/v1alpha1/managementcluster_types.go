@@ -241,6 +241,14 @@ type ManagementClusterSpec struct {
 	// (#72). Unset: the service's global omni-pitcher (HOMERUN_URL), if any.
 	// +optional
 	Notifications *Notifications `json:"notifications,omitempty"`
+	// Usage is how to use what this cluster builds (#72): Markdown, a Go
+	// text/template over .order, .params, .xr, .live and .cluster (see
+	// README "Usage text"). Kubeconfig source, login, links; never secrets,
+	// only where to get them. The service renders it into an order's
+	// status.usage while the order is Ready.
+	// +optional
+	// +kubebuilder:validation:MaxLength=8192
+	Usage string `json:"usage,omitempty"`
 }
 
 // Notifications routes the order messages of a cluster.

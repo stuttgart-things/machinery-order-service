@@ -151,7 +151,9 @@ func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Messa
 			m.Message += " on " + mc
 		}
 		m.Message += "."
-		if l := o.Status.Live; l != nil && l.Address != "" {
+		if u := o.Status.Usage; u != nil && u.Text != "" {
+			m.Message += "\n\n" + u.Text
+		} else if l := o.Status.Live; l != nil && l.Address != "" {
 			m.Message += " Address: " + l.Address + "."
 		}
 	case v1alpha1.PhaseFailed:

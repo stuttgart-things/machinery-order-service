@@ -428,6 +428,18 @@ type FluxStatus struct {
 	AppliedAt *metav1.Time `json:"appliedAt,omitempty"`
 }
 
+// UsageStatus is the rendered usage text of an order.
+type UsageStatus struct {
+	// Text is Markdown. It never holds secrets, only where to get them.
+	Text string `json:"text"`
+	// RenderedAt is when Text last changed.
+	RenderedAt metav1.Time `json:"renderedAt"`
+	// Error is why the cluster's usage template could not be rendered;
+	// Text then holds only the runtime part.
+	// +optional
+	Error string `json:"error,omitempty"`
+}
+
 // LiveStatus is the XR as machinery sees it.
 type LiveStatus struct {
 	Found         bool   `json:"found"`
@@ -480,6 +492,11 @@ type OrderStatus struct {
 	Flux *FluxStatus `json:"flux,omitempty"`
 	// +optional
 	Live *LiveStatus `json:"live,omitempty"`
+	// Usage is how to use what the order built (#72): rendered while the
+	// order is Ready, from the ManagementCluster's spec.usage and the live
+	// status; gone once the XR is.
+	// +optional
+	Usage *UsageStatus `json:"usage,omitempty"`
 	// History is the phase timeline, oldest first. An entry that repeats
 	// the previous entry's phase is a note within that phase (the owner
 	// taken from the XR, #50), not a transition.

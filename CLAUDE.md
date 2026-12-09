@@ -105,6 +105,12 @@ API (`apiRunnable`, every replica).
   recovered orders skip PROpen/Ready), `Recipient` (owner, else orderer),
   `HTTP` sender. The controller (`notify.go`) sends after the status update,
   to the cluster's `spec.notifications.homerun`, else `HOMERUN_URL`.
+- `internal/usage` - usage text (#72 b): `Render` = cluster part
+  (ManagementCluster `spec.usage`, text/template over `DataFor`) + `Runtime`
+  part; template part waits for claim-machinery-api#198. The controller's
+  `refreshUsage` writes `status.usage` while Ready (nil once Deleted);
+  served at `GET /api/v1/orders/{id}/usage`, gRPC `Order.usage`, UI "How to
+  use", and in the Ready message.
 - `internal/ghauth` - GitHub App installation token or static token.
 
 ## Deployment and CI
