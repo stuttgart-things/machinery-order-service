@@ -47,6 +47,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
+	"github.com/stuttgart-things/machinery-order-service/internal/notify"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
 	"github.com/stuttgart-things/machinery-order-service/internal/render"
 )
@@ -86,6 +87,14 @@ type OrderReconciler struct {
 	PRPoll, LivePoll, ReadyPoll time.Duration
 	// AutoMergeSettle overrides AutoMergeSettle (tests).
 	AutoMergeSettle time.Duration
+	// Notify pitches the order messages (#72); nil sends none.
+	Notify notify.Sender
+	// Homerun is the global omni-pitcher, for clusters without their own
+	// spec.notifications.homerun; an empty URL sends nothing for them.
+	Homerun notify.Target
+	// PublicURL is the service's external URL with its base path, for the
+	// order link in the messages.
+	PublicURL string
 }
 
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=orders,verbs=get;list;watch;create;update;patch
@@ -157,6 +166,9 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			}
 			return ctrl.Result{}, uerr
 		}
+		// Only after the update: a lost conflict repeats the step, and the
+		// phases it adds are announced once they are stored.
+		r.notify(ctx, o, len(before.History))
 	}
 	return res, err
 }

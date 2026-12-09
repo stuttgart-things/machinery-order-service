@@ -14,6 +14,8 @@ _replicas = option("config.replicas")
 _claimApiUrl = option("config.claimApiUrl")
 _githubApiUrl = option("config.githubApiUrl")
 _basePath = option("config.basePath")
+_homerunUrl = option("config.homerunUrl")
+_publicUrl = option("config.publicUrl")
 _logFormat = option("config.logFormat")
 _debug = option("config.debug")
 _installCRDs = option("config.installCRDs")
@@ -57,6 +59,10 @@ config: schema.MachineryOrderService = schema.MachineryOrderService {
         githubApiUrl = _githubApiUrl
     if _basePath:
         basePath = _basePath
+    if _homerunUrl:
+        homerunUrl = _homerunUrl
+    if _publicUrl:
+        publicUrl = _publicUrl
     if _logFormat:
         logFormat = _logFormat
     if _debug:

@@ -237,6 +237,31 @@ type ManagementClusterSpec struct {
 	// +kubebuilder:validation:MaxItems=128
 	// +listType=set
 	AdoptExclude []string `json:"adoptExclude,omitempty"`
+	// Notifications is where the messages about this cluster's orders go
+	// (#72). Unset: the service's global omni-pitcher (HOMERUN_URL), if any.
+	// +optional
+	Notifications *Notifications `json:"notifications,omitempty"`
+}
+
+// Notifications routes the order messages of a cluster.
+type Notifications struct {
+	// Disabled sends no messages for this cluster's orders, also not to the
+	// global omni-pitcher.
+	// +optional
+	Disabled bool `json:"disabled,omitempty"`
+	// Homerun is the lab's homerun2 omni-pitcher, in place of the global one.
+	// +optional
+	Homerun *Homerun `json:"homerun,omitempty"`
+}
+
+// Homerun is a homerun2 omni-pitcher.
+type Homerun struct {
+	// URL is the omni-pitcher's base URL; the service posts to <url>/pitch.
+	// +kubebuilder:validation:Pattern=`^https?://`
+	URL string `json:"url"`
+	// TokenSecretRef holds the omni-pitcher's bearer token, if it wants one.
+	// +optional
+	TokenSecretRef *SecretKeyRef `json:"tokenSecretRef,omitempty"`
 }
 
 // ManagementClusterStatus is what the service last saw of the cluster,

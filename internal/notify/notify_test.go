@@ -1,0 +1,110 @@
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+)
+
+func order() *v1alpha1.Order {
+	return &v1alpha1.Order{
+		ObjectMeta: metav1.ObjectMeta{Name: "ord-1"},
+		Spec: v1alpha1.OrderSpec{
+			RequestedBy: "user:default/martin",
+			Placement:   v1alpha1.Placement{ManagementCluster: "machinery-hv"},
+		},
+		Status: v1alpha1.OrderStatus{
+			XRRef: &v1alpha1.ObjectRef{Kind: "ManagedNamespace", Name: "mos-martin"},
+			Live:  &v1alpha1.LiveStatus{Found: true, Ready: true},
+			Delivery: &v1alpha1.DeliveryStatus{PullRequest: &v1alpha1.PullRequest{
+				Number: 7, URL: "https://github.com/o/r/pull/7",
+			}},
+		},
+	}
+}
+
+func history(o *v1alpha1.Order, phases ...v1alpha1.Phase) {
+	for _, p := range phases {
+		o.Status.History = append(o.Status.History, v1alpha1.PhaseTransition{Phase: p, Time: metav1.Now(), Message: "because " + string(p)})
+	}
+}
+
+func TestMessagesOnlyNewNotablePhases(t *testing.T) {
+	o := order()
+	history(o, v1alpha1.PhaseOrdered, v1alpha1.PhasePlaced, v1alpha1.PhasePROpen)
+	got := Messages(o, 0, "https://orders.example/")
+	if len(got) != 1 || got[0].URL != "https://github.com/o/r/pull/7" || got[0].AssigneeName != "user:default/martin" ||
+		got[0].Tags != "order,propen,machinery-hv,ManagedNamespace" ||
+		!strings.Contains(got[0].Message, "ManagedNamespace mos-martin (order ord-1) waits for its pull request #7") {
+		t.Fatalf("%+v", got)
+	}
+	history(o, v1alpha1.PhaseMerged, v1alpha1.PhaseBuilding, v1alpha1.PhaseReady)
+	got = Messages(o, 3, "https://orders.example/")
+	if len(got) != 1 || got[0].Severity != "success" || got[0].URL != "https://orders.example/ui/orders/ord-1" {
+		t.Fatalf("%+v", got)
+	}
+	if got := Messages(o, 99, ""); got != nil {
+		t.Fatalf("past the end: %+v", got)
+	}
+}
+
+func TestMessagesFailedAndTeardown(t *testing.T) {
+	o := order()
+	history(o, v1alpha1.PhaseFailed)
+	if got := Messages(o, 0, ""); len(got) != 1 || got[0].Severity != "error" || !strings.HasSuffix(got[0].Message, "failed: because Failed") || got[0].URL != "" {
+		t.Fatalf("%+v", got)
+	}
+	o = order()
+	o.Status.Teardown = &v1alpha1.TeardownStatus{Delivery: &v1alpha1.DeliveryStatus{PullRequest: &v1alpha1.PullRequest{Number: 9, URL: "https://github.com/o/r/pull/9"}}}
+	history(o, v1alpha1.PhaseTeardownPROpen, v1alpha1.PhaseTearingDown, v1alpha1.PhaseDeleted)
+	got := Messages(o, 0, "")
+	if len(got) != 2 || got[0].URL != "https://github.com/o/r/pull/9" || got[1].Message != "because Deleted" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMessagesRecoveredSkipsWhatWasAnnounced(t *testing.T) {
+	o := order()
+	o.Spec.Recovered = &v1alpha1.RecoveredFrom{}
+	history(o, v1alpha1.PhasePROpen, v1alpha1.PhaseReady, v1alpha1.PhaseFailed)
+	if got := Messages(o, 0, ""); len(got) != 1 || got[0].Severity != "error" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestRecipientOwnerFirst(t *testing.T) {
+	o := order()
+	o.Status.Owner = "group:default/team"
+	if r := Recipient(o); r != "group:default/team" {
+		t.Fatal(r)
+	}
+}
+
+func TestHTTPSend(t *testing.T) {
+	var got Message
+	var auth, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth, path = r.Header.Get("Authorization"), r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&got)
+	}))
+	defer srv.Close()
+	if err := (HTTP{}).Send(context.Background(), Target{URL: srv.URL + "/", Token: "t"}, Message{Title: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if auth != "Bearer t" || path != "/pitch" || got.Title != "hi" {
+		t.Fatalf("auth %q path %q msg %+v", auth, path, got)
+	}
+
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer bad.Close()
+	if err := (HTTP{}).Send(context.Background(), Target{URL: bad.URL}, Message{}); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("err %v", err)
+	}
+}
