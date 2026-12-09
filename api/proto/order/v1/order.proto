@@ -266,6 +266,18 @@ message Order {
   // placed_by is "service" when the orderer named no management cluster
   // and the service chose it; empty when the orderer named it.
   string placed_by = 22;
+  // usage is how to use what the order built (#72), set while it is Ready
+  // (GET /api/v1/orders/{id}/usage).
+  Usage usage = 23;
+}
+
+message Usage {
+  // text is Markdown; never secrets, only where to get them.
+  string text = 1;
+  google.protobuf.Timestamp rendered_at = 2;
+  // error is why the cluster's usage template failed; text then holds only
+  // the runtime part.
+  string error = 3;
 }
 
 message Teardown {

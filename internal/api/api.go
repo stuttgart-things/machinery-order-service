@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -151,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET "+p+"/api/v1/orders", s.list)
 		mux.HandleFunc("GET "+p+"/api/v1/orders/watch", s.watch)
 		mux.HandleFunc("GET "+p+"/api/v1/orders/{id}", s.get)
+		mux.HandleFunc("GET "+p+"/api/v1/orders/{id}/usage", s.usage)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/cancel", s.cancel)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/teardown", s.teardown)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/dismiss", s.dismiss)
@@ -927,6 +929,36 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, typed(o))
+}
+
+// usage serves the order's usage text (#72): JSON {text, renderedAt,
+// error}, or the Markdown alone for Accept: text/markdown. 404 also while
+// the order has none (it is not Ready).
+func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.Authorize(w, r, false)
+	if !ok {
+		return
+	}
+	o, err := s.Get(r.Context(), r.PathValue("id"))
+	if apierrors.IsNotFound(err) || (err == nil && !s.MaySee(c, o)) {
+		writeError(w, http.StatusNotFound, "order not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	u := o.Status.Usage
+	if u == nil {
+		writeError(w, http.StatusNotFound, "no usage text: the order is not Ready (phase "+string(o.Status.Phase)+")")
+		return
+	}
+	if strings.Contains(r.Header.Get("Accept"), "text/markdown") {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		_, _ = io.WriteString(w, u.Text)
+		return
+	}
+	writeJSON(w, 200, u)
 }
 
 // Cancel asks to cancel order id; resourceVersion, when set, must still be

@@ -6,11 +6,13 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/notify"
+	"github.com/stuttgart-things/machinery-order-service/internal/usage"
 )
 
 // notifyTimeout bounds one pitch; the reconcile waits for it.
@@ -83,4 +85,30 @@ func (r *OrderReconciler) notifyTarget(ctx context.Context, o *v1alpha1.Order) (
 		t.Token = strings.TrimSpace(string(sec.Data[key]))
 	}
 	return t, true, nil
+}
+
+// refreshUsage keeps status.usage in step with the order (#72): rendered
+// while it is Ready, gone once the XR is. RenderedAt moves only when the
+// text does.
+func (r *OrderReconciler) refreshUsage(ctx context.Context, o *v1alpha1.Order) {
+	if o.Status.Phase != v1alpha1.PhaseReady {
+		if o.Status.Phase == v1alpha1.PhaseDeleted {
+			o.Status.Usage = nil
+		}
+		return
+	}
+	mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster)
+	if err != nil {
+		// the runtime part does without the cluster
+		mc = nil
+	}
+	text, rerr := usage.Render(o, mc)
+	why := ""
+	if rerr != nil {
+		why = rerr.Error()
+	}
+	if u := o.Status.Usage; u != nil && u.Text == text && u.Error == why {
+		return
+	}
+	o.Status.Usage = &v1alpha1.UsageStatus{Text: text, Error: why, RenderedAt: metav1.Now()}
 }

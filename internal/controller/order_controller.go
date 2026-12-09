@@ -152,6 +152,7 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	before := o.Status.DeepCopy()
 	res, err := r.step(ctx, o)
+	r.refreshUsage(ctx, o)
 	o.Status.ObservedGeneration = o.Generation
 	if err != nil {
 		o.Status.Message = err.Error()

@@ -455,6 +455,9 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 			ObservedAt: ts(l.ObservedAt), LastSeenAt: ts(l.LastSeenAt),
 		}
 	}
+	if u := o.Status.Usage; u != nil {
+		out.Usage = &orderv1.Usage{Text: u.Text, RenderedAt: ts(&u.RenderedAt), Error: u.Error}
+	}
 	for _, h := range o.Status.History {
 		out.History = append(out.History, &orderv1.PhaseTransition{Phase: string(h.Phase), Time: ts(&h.Time), Message: h.Message})
 	}

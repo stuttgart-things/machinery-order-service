@@ -410,6 +410,41 @@ spec:
 Delivery to people (mail through homerun2-notification-catcher and Mailpit,
 an inbox in the UI) builds on these messages (#73).
 
+## Usage text
+
+While an order is Ready it carries `status.usage`: how to use what it
+built, one Markdown text for every client (UI "How to use", REST
+`GET /api/v1/orders/{id}/usage`, JSON or with `Accept: text/markdown` the
+text alone, gRPC `Order.usage`, the Ready message). It is put together from
+
+1. the **template part**: the ClaimTemplate's `spec.usage`
+   (claim-machinery-api#198; added once that is there),
+2. the **cluster part**: the ManagementCluster's `spec.usage`,
+3. the **runtime part**, which every order has: XR, cluster, Ready since,
+   address and machinery's info fields.
+
+The cluster part is a Go `text/template`; a missing key is empty:
+
+```yaml
+spec:
+  usage: |
+    Get an OIDC kubeconfig for {{ .cluster.name }} with
+    `kubectl oidc-login`, then: `kubectl -n {{ .params.name }} get all`.
+```
+
+| Key | What |
+|---|---|
+| `.order` | `id`, `template`, `requestedBy`, `owner`, `readySince` |
+| `.params` | the rendered parameters |
+| `.xr` | `apiVersion`, `kind`, `name`, `namespace` |
+| `.live` | `found`, `ready`, `statusMessage`, `address`, `info.<field>` |
+| `.cluster` | `name`, `lab` |
+
+Usage texts name where to get a secret (Secret name, how to fetch it),
+never the secret. The text is rendered again when its input changes
+(`renderedAt` moves only then) and dropped once the XR is gone. A broken
+cluster template leaves the runtime part and `status.usage.error`.
+
 ## Auto-merge
 
 An order normally waits for a human to merge its pull request. It is merged

@@ -746,6 +746,29 @@ spec:
                 required:
                 - attempt
                 type: object
+              usage:
+                description: |-
+                  Usage is how to use what the order built (#72): rendered while the
+                  order is Ready, from the ManagementCluster's spec.usage and the live
+                  status; gone once the XR is.
+                properties:
+                  error:
+                    description: |-
+                      Error is why the cluster's usage template could not be rendered;
+                      Text then holds only the runtime part.
+                    type: string
+                  renderedAt:
+                    description: RenderedAt is when Text last changed.
+                    format: date-time
+                    type: string
+                  text:
+                    description: Text is Markdown. It never holds secrets, only where
+                      to get them.
+                    type: string
+                required:
+                - renderedAt
+                - text
+                type: object
               xrRef:
                 description: ObjectRef names the XR the order creates.
                 properties:

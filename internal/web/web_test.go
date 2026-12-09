@@ -540,3 +540,18 @@ func TestTimelineSkippedPhase(t *testing.T) {
 		t.Errorf("failed order timeline:\n%s", d)
 	}
 }
+
+func TestDetailShowsUsage(t *testing.T) {
+	o := order("ord-u", "user:default/alice", v1alpha1.PhaseReady)
+	o.Status.Usage = &v1alpha1.UsageStatus{Text: "Log in: `kubectl oidc-login` <script>", Error: "bad template"}
+	h, _ := handler(t, nil, o)
+	code, body := get(t, h, "/orders/ui/orders/ord-u", nil)
+	if code != 200 || !strings.Contains(body, "<h2>How to use</h2>") ||
+		!strings.Contains(body, `<pre class="usage">Log in: `+"`kubectl oidc-login`"+` &lt;script&gt;</pre>`) ||
+		!strings.Contains(body, "could not be rendered: bad template") {
+		t.Errorf("%d\n%s", code, body)
+	}
+	if _, body := get(t, h, "/orders/ui/orders/ord-u/body", nil); !strings.Contains(body, "How to use") {
+		t.Error("the live-updated body has no usage")
+	}
+}
