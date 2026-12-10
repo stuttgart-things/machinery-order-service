@@ -107,3 +107,38 @@ func TestRenderTemplatePart(t *testing.T) {
 		t.Fatalf("got\n%s", text)
 	}
 }
+
+// Parts are what Render joins, each with its kind and title; Join gives
+// Render's text back.
+func TestParts(t *testing.T) {
+	o := order()
+	o.Spec.Rendered.Usage = "Namespace {{ .params.name }}"
+	parts, err := Parts(o, cluster("Login on {{ .cluster.name }}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Part{
+		{Kind: KindTemplate, Title: "ManagedNamespace mos-martin", Text: "Namespace mos-martin"},
+		{Kind: KindCluster, Title: "Access to machinery-hv", Text: "Login on machinery-hv"},
+	}
+	if len(parts) != 3 || parts[0] != want[0] || parts[1] != want[1] || parts[2].Kind != KindRuntime || parts[2].Title != "Status" {
+		t.Fatalf("parts %+v", parts)
+	}
+	text, _ := Render(o, cluster("Login on {{ .cluster.name }}"))
+	if Join(parts) != text {
+		t.Fatalf("Join %q, Render %q", Join(parts), text)
+	}
+
+	// before the XR is known the template names the part; a template
+	// that renders to nothing and an unknown cluster leave theirs out
+	o.Status.XRRef = nil
+	o.Spec.Rendered.Usage = "Namespace"
+	parts, _ = Parts(o, nil)
+	if len(parts) != 2 || parts[0].Title != "xr-namespace" || parts[1].Kind != KindRuntime {
+		t.Fatalf("parts %+v", parts)
+	}
+	o.Spec.Rendered.Usage = "{{ if false }}x{{ end }}"
+	if parts, _ = Parts(o, nil); len(parts) != 1 {
+		t.Fatalf("parts %+v", parts)
+	}
+}

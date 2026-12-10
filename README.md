@@ -472,6 +472,15 @@ never the secret. The text is rendered again when its input changes
 template or cluster part is left out; the rest stays and
 `status.usage.error` says which.
 
+`status.usage.text` is the three parts joined; `status.usage.parts` (gRPC
+`Usage.parts`) has them apart, each with `kind` (`template`, `cluster`,
+`runtime`), a plain-text `title` and its Markdown `text`. The UI's order
+page renders them as Markdown (goldmark, raw HTML shown as text, links in
+a new tab): the template part first, the cluster part folded when there is
+a template part and open when there is none, the runtime part left out
+because the order card shows it. The inbox and the homerun2 message keep
+the joined text, runtime part included.
+
 ## Auto-merge
 
 An order normally waits for a human to merge its pull request. It is merged

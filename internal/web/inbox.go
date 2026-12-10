@@ -79,7 +79,7 @@ func (u *UI) inboxRead(w http.ResponseWriter, r *http.Request) {
 const inboxRowDef = `{{define "msg"}}<tr id="msg-{{.ID}}" class="{{if not .Read}}unread{{end}}">
   <td class="muted" title="{{.Time.UTC.Format "2006-01-02 15:04:05"}} UTC">{{ago .Time}}</td>
   <td><span class="pill {{sevClass .Severity}}">{{.Phase}}</span></td>
-  <td><strong>{{.Title}}</strong><pre class="usage">{{.Text}}</pre>{{with .URL}}<a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>{{end}}</td>
+  <td><strong>{{.Title}}</strong><div class="usage">{{markdown .Text}}</div>{{with .URL}}<a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>{{end}}</td>
   <td><a href="ui/orders/{{.OrderID}}"><code>{{.OrderID}}</code></a><br><span class="muted" title="recipient">{{groupName .Recipient}}</span></td>
   <td>{{if .Read}}<span class="muted">read</span>{{else}}<button class="plain" hx-post="ui/inbox/{{.ID}}/read" hx-target="#msg-{{.ID}}" hx-swap="outerHTML">Mark read</button>{{end}}</td>
 </tr>{{end}}`
@@ -98,7 +98,7 @@ var inboxTmpl = template.Must(template.New("inbox").Funcs(funcs).Parse(inboxRowD
     ` + styles + `
     <style>
         tr.unread td { background: var(--hr-surface); } tr.unread strong::before { content: "● "; color: var(--hr-accent); }
-        td pre.usage { margin: 0.4rem 0; }
+        td .usage { margin: 0.4rem 0; }
         button.plain { background: transparent; color: var(--hr-accent); border: 1px solid var(--hr-border); border-radius: 6px; padding: 0.3rem 0.8rem; cursor: pointer; }
         .pill.warn { color: #f59e0b; border-color: #f59e0b; }
     </style>
