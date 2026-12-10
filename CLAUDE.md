@@ -121,7 +121,13 @@ API (`apiRunnable`, every replica).
   use", and in the Ready message. `Parts` keeps the parts apart
   (`status.usage.parts`; `text` stays their `Join`); the UI renders them
   with goldmark (`internal/web/markdown.go`: no `WithUnsafe`, raw HTML as
-  text), the runtime part only outside the order page.
+  text), the runtime part only outside the order page. Each part has an
+  `Audience` (#81): `spec.usage` user, `spec.platformUsage` (template,
+  kept in `rendered.platformUsage`; ManagementCluster) platform; `Join`
+  takes the user parts only. `internal/api/audience.go` (`SeesPlatform`:
+  admins and `USAGE_PLATFORM_ROLES`, `ForAudience`, `ForCaller`) drops the
+  platform parts at every output (REST, SSE via `Filter.Platform`, gRPC,
+  UI). MC `spec.usageValues` are `.cluster.values`.
 - `internal/ghauth` - GitHub App installation token or static token.
 
 ## Deployment and CI

@@ -261,7 +261,7 @@ func Render(ctx context.Context, r Renderer, o *v1alpha1.Order, mc *v1alpha1.Man
 	// the controller needs no token for it later. Not worth failing the
 	// order over: without it the text has the cluster and runtime parts.
 	if t, err := template(); err == nil {
-		rd.Usage = t.Usage
+		rd.Usage, rd.PlatformUsage = t.Usage, t.PlatformUsage
 	}
 	for _, f := range files {
 		rd.Files = append(rd.Files, v1alpha1.RenderedFile{Path: f.Path, Content: f.Content()})

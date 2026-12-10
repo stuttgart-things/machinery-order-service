@@ -295,6 +295,7 @@ func (u *UI) load(w http.ResponseWriter, r *http.Request) (*api.Caller, *detailD
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return nil, nil, false
 	}
+	o = api.ForAudience(o, u.API.SeesPlatform(c))
 	d := &detailData{Page: u.page(r, c), Order: o}
 	if rd := o.EffectiveRendered(); rd != nil {
 		d.Files = rd.Files

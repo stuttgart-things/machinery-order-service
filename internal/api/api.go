@@ -78,6 +78,9 @@ type Server struct {
 	Templates catalog.Source
 	// Extra registers more routes under BasePath (the web UI).
 	Extra func(mux *http.ServeMux, prefix string)
+	// PlatformRoles see the platform-facing usage parts besides the admins
+	// (USAGE_PLATFORM_ROLES, #81).
+	PlatformRoles []string
 }
 
 // Git is what the API reads from the repository: recovery.Git for recover
@@ -389,7 +392,7 @@ func (s *Server) teardown(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status, body := s.Teardown(r.Context(), c, r.PathValue("id"), req)
-	writeJSON(w, status, body)
+	writeJSON(w, status, s.ForCaller(c, body))
 }
 
 // RecoverRequest is the body of POST /api/v1/recover
@@ -533,7 +536,7 @@ func (s *Server) adopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, body := s.Adopt(r.Context(), c, req)
-	writeJSON(w, status, body)
+	writeJSON(w, status, s.ForCaller(c, body))
 }
 
 func (s *Server) recover(w http.ResponseWriter, r *http.Request) {
@@ -551,7 +554,7 @@ func (s *Server) recover(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status, body := s.Recover(r.Context(), c, req)
-	writeJSON(w, status, body)
+	writeJSON(w, status, s.ForCaller(c, body))
 }
 
 func orNobody(s string) string {
@@ -753,7 +756,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if o, ok := body.(*v1alpha1.Order); ok && status == http.StatusCreated {
 		w.Header().Set("Location", strings.TrimRight(s.BasePath, "/")+"/api/v1/orders/"+o.Name)
 	}
-	writeJSON(w, status, body)
+	writeJSON(w, status, s.ForCaller(c, body))
 }
 
 // typed sets the TypeMeta the cached objects lack.
@@ -811,6 +814,9 @@ type Filter struct {
 	Group string
 	// Visible, when set, hides the orders the caller may not see.
 	Visible func(*v1alpha1.Order) bool
+	// Platform: the caller sees the platform-facing usage parts
+	// (SeesPlatform, #81); without it Stream drops them.
+	Platform bool
 	// All keeps Dismissed orders in a list; without it a list shows them
 	// only when Phase asks for Dismissed.
 	All bool
@@ -845,7 +851,7 @@ func (f Filter) Match(o *v1alpha1.Order) bool {
 
 func (s *Server) filter(w http.ResponseWriter, r *http.Request, c *Caller) (Filter, bool) {
 	q := r.URL.Query()
-	f := Filter{Phase: q.Get("phase"), Cluster: q.Get("cluster"), Visible: s.visibleTo(c), All: q.Get("all") == "true"}
+	f := Filter{Phase: q.Get("phase"), Cluster: q.Get("cluster"), Visible: s.visibleTo(c), All: q.Get("all") == "true", Platform: s.SeesPlatform(c)}
 	if q.Get("mine") == "true" {
 		if c.Ref == "" {
 			writeError(w, http.StatusBadRequest, "mine=true needs a login (auth is off)")
@@ -901,6 +907,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	for i := range items {
+		items[i] = *ForAudience(&items[i], f.Platform)
+	}
 	writeJSON(w, 200, v1alpha1.OrderList{
 		TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: "OrderList"},
 		Items:    items,
@@ -930,7 +939,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, 200, typed(o))
+	writeJSON(w, 200, typed(ForAudience(o, s.SeesPlatform(c))))
 }
 
 // usage serves the order's usage text (#72): JSON {text, renderedAt,
@@ -950,7 +959,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	u := o.Status.Usage
+	u := ForAudience(o, s.SeesPlatform(c)).Status.Usage
 	if u == nil {
 		writeError(w, http.StatusNotFound, "no usage text: the order is not Ready (phase "+string(o.Status.Phase)+")")
 		return
@@ -1015,7 +1024,7 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status, body := s.Cancel(r.Context(), c, r.PathValue("id"), req.ResourceVersion)
-	writeJSON(w, status, body)
+	writeJSON(w, status, s.ForCaller(c, body))
 }
 
 // Stream writes order events as Server-Sent Events until the client leaves.
@@ -1051,6 +1060,7 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request, f Filter, name s
 			if !ok {
 				return
 			}
+			e.Order = ForAudience(e.Order, f.Platform)
 			if !f.Match(e.Order) {
 				if !f.Left(e) {
 					continue

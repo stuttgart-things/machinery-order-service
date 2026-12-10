@@ -37,6 +37,7 @@ _authOidcAudience = option("config.authOidcAudience")
 _authOrderRoles = option("config.authOrderRoles")
 _authAdminRoles = option("config.authAdminRoles")
 _authRoleGroups = option("config.authRoleGroups")
+_usagePlatformRoles = option("config.usagePlatformRoles")
 _authTrustForwardedUser = option("config.authTrustForwardedUser")
 _githubAppId = option("config.githubAppId")
 _githubAppInstallationId = option("config.githubAppInstallationId")
@@ -105,6 +106,8 @@ config: schema.MachineryOrderService = schema.MachineryOrderService {
         authAdminRoles = _authAdminRoles
     if _authRoleGroups:
         authRoleGroups = _authRoleGroups
+    if _usagePlatformRoles:
+        usagePlatformRoles = _usagePlatformRoles
     if _authTrustForwardedUser:
         authTrustForwardedUser = _b(_authTrustForwardedUser)
     if _githubAppId:

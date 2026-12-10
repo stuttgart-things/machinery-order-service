@@ -290,6 +290,13 @@ spec:
                       object.
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                  platformUsage:
+                    description: |-
+                      PlatformUsage is the ClaimTemplate's spec.platformUsage when it was
+                      rendered (claim-machinery-api#200): the platform-facing template
+                      part (#81).
+                    maxLength: 16384
+                    type: string
                   renderedAt:
                     description: RenderedAt is when it was rendered.
                     format: date-time
@@ -664,6 +671,13 @@ spec:
                       object.
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                  platformUsage:
+                    description: |-
+                      PlatformUsage is the ClaimTemplate's spec.platformUsage when it was
+                      rendered (claim-machinery-api#200): the platform-facing template
+                      part (#81).
+                    maxLength: 16384
+                    type: string
                   renderedAt:
                     description: RenderedAt is when it was rendered.
                     format: date-time
@@ -773,12 +787,22 @@ spec:
                     type: string
                   parts:
                     description: |-
-                      Parts are the parts Text is joined from, in that order: the
-                      template's, the cluster's, the runtime part. Text stays the one
-                      text for clients that do not show them apart.
+                      Parts are the parts, in that order: the template's, the cluster's,
+                      the runtime part, each user-facing or platform-facing (Audience).
+                      Text is the user-facing ones joined, the one text for clients that
+                      do not show them apart. The API gives platform parts only to admins
+                      and the USAGE_PLATFORM_ROLES (#81).
                     items:
                       description: UsagePart is one part of an order's usage text.
                       properties:
+                        audience:
+                          description: |-
+                            Audience is who the part is for: user (whoever consumes what the
+                            order built; also when empty) or platform (#81).
+                          enum:
+                          - user
+                          - platform
+                          type: string
                         kind:
                           description: |-
                             Kind is where the part comes from: the ClaimTemplate's spec.usage
@@ -807,8 +831,9 @@ spec:
                     format: date-time
                     type: string
                   text:
-                    description: Text is Markdown. It never holds secrets, only where
-                      to get them.
+                    description: |-
+                      Text is Markdown, the user-facing parts joined (#81). It never holds
+                      secrets, only where to get them.
                     type: string
                 required:
                 - renderedAt

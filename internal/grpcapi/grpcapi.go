@@ -177,11 +177,12 @@ func result(code int, body any, withRendered bool) (*orderv1.Order, error) {
 
 // CreateOrder implements orderv1.OrderServiceServer.
 func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderRequest) (*orderv1.Order, error) {
-	code, body := s.API.Create(ctx, caller(ctx), api.CreateRequest{
+	c := caller(ctx)
+	code, body := s.API.Create(ctx, c, api.CreateRequest{
 		Template: req.GetTemplate(), ManagementCluster: req.GetManagementCluster(),
 		Parameters: req.GetParameters().AsMap(), Reason: req.GetReason(), AutoMerge: req.GetAutoMerge(),
 	})
-	return result(code, body, true)
+	return result(code, s.API.ForCaller(c, body), true)
 }
 
 // GetOrder implements orderv1.OrderServiceServer.
@@ -193,12 +194,12 @@ func (s *Server) GetOrder(ctx context.Context, req *orderv1.GetOrderRequest) (*o
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return toOrder(o, true), nil
+	return toOrder(api.ForAudience(o, s.API.SeesPlatform(caller(ctx))), true), nil
 }
 
 // filter is the REST API's filter for the request.
 func (s *Server) filter(c *api.Caller, f *orderv1.OrderFilter) (api.Filter, error) {
-	out := api.Filter{Phase: f.GetPhase(), Cluster: f.GetCluster(), Visible: s.API.VisibleTo(c), All: f.GetAll()}
+	out := api.Filter{Phase: f.GetPhase(), Cluster: f.GetCluster(), Visible: s.API.VisibleTo(c), All: f.GetAll(), Platform: s.API.SeesPlatform(c)}
 	if f.GetMine() {
 		if c.Ref == "" {
 			return out, status.Error(codes.InvalidArgument, "mine needs a login (auth is off)")
@@ -220,7 +221,7 @@ func (s *Server) ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest)
 	}
 	out := &orderv1.ListOrdersResponse{Orders: make([]*orderv1.Order, 0, len(items))}
 	for i := range items {
-		out.Orders = append(out.Orders, toOrder(&items[i], false))
+		out.Orders = append(out.Orders, toOrder(api.ForAudience(&items[i], f.Platform), false))
 	}
 	return out, nil
 }
@@ -256,7 +257,7 @@ func (s *Server) WatchOrders(req *orderv1.WatchOrdersRequest, stream grpc.Server
 	send := func(t string, o *v1alpha1.Order) error {
 		e := &orderv1.OrderEvent{Type: t}
 		if o != nil {
-			e.Order = toOrder(o, false)
+			e.Order = toOrder(api.ForAudience(o, f.Platform), false)
 		}
 		return stream.Send(e)
 	}
@@ -331,24 +332,27 @@ func (s *Server) WatchOrders(req *orderv1.WatchOrdersRequest, stream grpc.Server
 
 // CancelOrder implements orderv1.OrderServiceServer.
 func (s *Server) CancelOrder(ctx context.Context, req *orderv1.CancelOrderRequest) (*orderv1.Order, error) {
-	code, body := s.API.Cancel(ctx, caller(ctx), req.GetId(), req.GetResourceVersion())
-	return result(code, body, false)
+	c := caller(ctx)
+	code, body := s.API.Cancel(ctx, c, req.GetId(), req.GetResourceVersion())
+	return result(code, s.API.ForCaller(c, body), false)
 }
 
 // TeardownOrder implements orderv1.OrderServiceServer.
 func (s *Server) TeardownOrder(ctx context.Context, req *orderv1.TeardownOrderRequest) (*orderv1.Order, error) {
-	code, body := s.API.Teardown(ctx, caller(ctx), req.GetId(), api.TeardownRequest{
+	c := caller(ctx)
+	code, body := s.API.Teardown(ctx, c, req.GetId(), api.TeardownRequest{
 		Reason: req.GetReason(), AutoMerge: req.GetAutoMerge(), ResourceVersion: req.GetResourceVersion(),
 	})
-	return result(code, body, false)
+	return result(code, s.API.ForCaller(c, body), false)
 }
 
 // DismissOrder implements orderv1.OrderServiceServer.
 func (s *Server) DismissOrder(ctx context.Context, req *orderv1.DismissOrderRequest) (*orderv1.Order, error) {
-	code, body := s.API.Dismiss(ctx, caller(ctx), req.GetId(), api.DismissRequest{
+	c := caller(ctx)
+	code, body := s.API.Dismiss(ctx, c, req.GetId(), api.DismissRequest{
 		ResourceVersion: req.GetResourceVersion(), Reason: req.GetReason(),
 	})
-	return result(code, body, false)
+	return result(code, s.API.ForCaller(c, body), false)
 }
 
 // ListMessages implements orderv1.OrderServiceServer.
@@ -493,7 +497,7 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 	if u := o.Status.Usage; u != nil {
 		out.Usage = &orderv1.Usage{Text: u.Text, RenderedAt: ts(&u.RenderedAt), Error: u.Error}
 		for _, p := range u.Parts {
-			out.Usage.Parts = append(out.Usage.Parts, &orderv1.UsagePart{Kind: p.Kind, Title: p.Title, Text: p.Text})
+			out.Usage.Parts = append(out.Usage.Parts, &orderv1.UsagePart{Kind: p.Kind, Title: p.Title, Text: p.Text, Audience: p.Audience})
 		}
 	}
 	for _, h := range o.Status.History {

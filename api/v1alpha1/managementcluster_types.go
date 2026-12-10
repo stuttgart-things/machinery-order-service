@@ -241,14 +241,29 @@ type ManagementClusterSpec struct {
 	// (#72). Unset: the service's global omni-pitcher (HOMERUN_URL), if any.
 	// +optional
 	Notifications *Notifications `json:"notifications,omitempty"`
-	// Usage is how to use what this cluster builds (#72): Markdown, a Go
-	// text/template over .order, .params, .xr, .live and .cluster (see
-	// README "Usage text"). Kubeconfig source, login, links; never secrets,
-	// only where to get them. The service renders it into an order's
-	// status.usage while the order is Ready.
+	// Usage is how to use what this cluster builds (#72), for whoever
+	// consumes it (user-facing, #81): Markdown, a Go text/template over
+	// .order, .params, .xr, .live and .cluster (see README "Usage text").
+	// Login, where to see your resources, links; never secrets, only where
+	// to get them. The service renders it into an order's status.usage
+	// while the order is Ready.
 	// +optional
 	// +kubebuilder:validation:MaxLength=8192
 	Usage string `json:"usage,omitempty"`
+	// PlatformUsage is the platform-facing part (#81): how the platform
+	// runs what this cluster builds (Headlamp, kubelogin, Crossplane and
+	// Flux on the cluster), like Usage. Only admins and the
+	// USAGE_PLATFORM_ROLES see it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=8192
+	PlatformUsage string `json:"platformUsage,omitempty"`
+	// UsageValues are values the usage texts of this cluster's orders
+	// read as .cluster.values (#81), e.g. minioConsole, minioEndpoint: a
+	// ClaimTemplate's text links what the cluster provides without naming
+	// a lab.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=64
+	UsageValues map[string]string `json:"usageValues,omitempty"`
 }
 
 // Notifications routes the order messages of a cluster.

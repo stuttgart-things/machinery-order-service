@@ -118,8 +118,8 @@ func TestParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Part{
-		{Kind: KindTemplate, Title: "ManagedNamespace mos-martin", Text: "Namespace mos-martin"},
-		{Kind: KindCluster, Title: "Access to machinery-hv", Text: "Login on machinery-hv"},
+		{Kind: KindTemplate, Audience: AudienceUser, Title: "ManagedNamespace mos-martin", Text: "Namespace mos-martin"},
+		{Kind: KindCluster, Audience: AudienceUser, Title: "Access to machinery-hv", Text: "Login on machinery-hv"},
 	}
 	if len(parts) != 3 || parts[0] != want[0] || parts[1] != want[1] || parts[2].Kind != KindRuntime || parts[2].Title != "Status" {
 		t.Fatalf("parts %+v", parts)
@@ -140,5 +140,47 @@ func TestParts(t *testing.T) {
 	o.Spec.Rendered.Usage = "{{ if false }}x{{ end }}"
 	if parts, _ = Parts(o, nil); len(parts) != 1 {
 		t.Fatalf("parts %+v", parts)
+	}
+}
+
+// #81: platform parts next to the user parts, Join only the user ones;
+// the cluster's usageValues as .cluster.values.
+func TestPartsAudience(t *testing.T) {
+	o := order()
+	o.Spec.Rendered.Usage = "Bucket {{ .params.name }}: {{ .cluster.values.minioConsole }}/browser/{{ .params.name }}"
+	o.Spec.Rendered.PlatformUsage = "XR {{ .xr.kind }}"
+	mc := cluster("Log in")
+	mc.Spec.PlatformUsage = "Headlamp on {{ .cluster.name }}"
+	mc.Spec.UsageValues = map[string]string{"minioConsole": "https://console.example.com"}
+	parts, err := Parts(o, mc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Part{
+		{Kind: KindTemplate, Audience: AudienceUser, Title: "ManagedNamespace mos-martin", Text: "Bucket mos-martin: https://console.example.com/browser/mos-martin"},
+		{Kind: KindTemplate, Audience: AudiencePlatform, Title: "ManagedNamespace mos-martin", Text: "XR ManagedNamespace"},
+		{Kind: KindCluster, Audience: AudienceUser, Title: "Access to machinery-hv", Text: "Log in"},
+		{Kind: KindCluster, Audience: AudiencePlatform, Title: "ManagementCluster machinery-hv", Text: "Headlamp on machinery-hv"},
+	}
+	if len(parts) != 5 || parts[4].Kind != KindRuntime || parts[4].Audience != AudienceUser {
+		t.Fatalf("parts %+v", parts)
+	}
+	for i, w := range want {
+		if parts[i] != w {
+			t.Errorf("part %d: %+v, want %+v", i, parts[i], w)
+		}
+	}
+	text := Join(parts)
+	if strings.Contains(text, "XR ManagedNamespace") || strings.Contains(text, "Headlamp") || !strings.HasPrefix(text, "Bucket mos-martin") {
+		t.Fatalf("Join has platform parts or misses user ones:\n%s", text)
+	}
+	if Platform("") || !Platform(AudiencePlatform) {
+		t.Fatal("Platform: an empty audience is user-facing")
+	}
+
+	// a cluster without usageValues: .cluster.values.x is empty, no error
+	mc.Spec.UsageValues = nil
+	if parts, err = Parts(o, mc); err != nil || parts[0].Text != "Bucket mos-martin: /browser/mos-martin" {
+		t.Fatalf("%v %+v", err, parts[0])
 	}
 }

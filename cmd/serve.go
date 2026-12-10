@@ -247,6 +247,8 @@ func serve(ctx context.Context) error {
 		// the catalog reads the service's claim-machinery-api only (#51)
 		Templates: renderer,
 		Ready:     func() bool { return inf.HasSynced() },
+		// besides the admins, who see the platform-facing usage parts (#81)
+		PlatformRoles: splitList(os.Getenv("USAGE_PLATFORM_ROLES")),
 	}
 	srv.Extra = (&web.UI{API: srv, BasePath: basePath}).Register
 	if err := mgr.Add(apiRunnable{srv: &http.Server{
@@ -259,4 +261,15 @@ func serve(ctx context.Context) error {
 	}
 	slog.Info("starting", "namespace", ns, "claimAPI", renderer.BaseURL, "github", apiURL, "basePath", basePath, "auth", authn != nil)
 	return mgr.Start(ctx)
+}
+
+// splitList splits a comma list, trimmed, without empty entries.
+func splitList(s string) []string {
+	var out []string
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

@@ -130,7 +130,7 @@ func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status, body := s.Dismiss(r.Context(), c, r.PathValue("id"), req)
-	writeJSON(w, status, body)
+	writeJSON(w, status, s.ForCaller(c, body))
 }
 
 // orderFiles are the repository paths o writes: status.files and the

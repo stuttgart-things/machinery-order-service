@@ -317,8 +317,8 @@ message Usage {
   // error is why the cluster's usage template failed; text then holds only
   // the runtime part.
   string error = 3;
-  // parts are the parts text is joined from, in that order: the
-  // template's, the cluster's, the runtime part.
+  // parts are the parts, in that order: the template's, the cluster's,
+  // the runtime part; text is the user parts joined.
   repeated UsagePart parts = 4;
 }
 
@@ -331,6 +331,10 @@ message UsagePart {
   string title = 2;
   // text is Markdown.
   string text = 3;
+  // audience is user (whoever consumes what the order built; also when
+  // empty) or platform. Platform parts go only to admins and the
+  // USAGE_PLATFORM_ROLES (#81).
+  string audience = 4;
 }
 
 message Teardown {

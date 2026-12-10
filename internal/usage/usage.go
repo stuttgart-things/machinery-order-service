@@ -52,7 +52,11 @@ func DataFor(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) Data {
 	}
 	cluster := map[string]any{}
 	if mc != nil {
-		cluster = map[string]any{"name": mc.Name, "lab": mc.Spec.Lab}
+		values := mc.Spec.UsageValues
+		if values == nil {
+			values = map[string]string{}
+		}
+		cluster = map[string]any{"name": mc.Name, "lab": mc.Spec.Lab, "values": values}
 	}
 	owner := o.OwnerParameter()
 	if owner == "" {
@@ -77,31 +81,45 @@ const (
 	KindRuntime  = "runtime"
 )
 
+// Audiences of a part (#81): user-facing, for whoever consumes what the
+// order built, and platform-facing, for admins and USAGE_PLATFORM_ROLES.
+const (
+	AudienceUser     = "user"
+	AudiencePlatform = "platform"
+)
+
 // Part is one part of the usage text: its Kind (template, cluster,
-// runtime), a plain-text Title and Markdown Text. Clients that show the
-// parts apart (the UI: the template part first, the cluster part folded)
-// use them; everyone else reads Render's joined text.
+// runtime), its Audience (user, platform), a plain-text Title and Markdown
+// Text. Clients that show the parts apart (the UI: the template part
+// first, the cluster part folded, the platform parts apart) use them;
+// everyone else reads Render's joined text.
 type Part struct {
-	Kind  string
-	Title string
-	Text  string
+	Kind     string
+	Audience string
+	Title    string
+	Text     string
 }
 
-// Render is the usage text of order o on cluster mc (nil: unknown): the
-// template part, the cluster part, the runtime part. err is about the
-// template and cluster parts only: a part that fails is left out, the
-// others stay.
+// Platform reports whether a part with audience a is platform-facing; an
+// empty audience (a status from before #81) is user-facing.
+func Platform(a string) bool { return a == AudiencePlatform }
+
+// Render is the user-facing usage text of order o on cluster mc (nil:
+// unknown): the template part, the cluster part, the runtime part. err is
+// about the template and cluster parts only: a part that fails is left
+// out, the others stay.
 func Render(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (text string, err error) {
 	parts, err := Parts(o, mc)
 	return Join(parts), err
 }
 
-// Parts are the parts Render joins, each bounded by MaxText. A part whose
-// template is empty or renders to nothing is left out; the runtime part is
-// always there.
+// Parts are the parts of the usage text, each bounded by MaxText: the
+// template's (user, then platform), the cluster's (user, then platform),
+// the runtime part (user). A part whose template is empty or renders to
+// nothing is left out; the runtime part is always there.
 func Parts(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (parts []Part, err error) {
 	var errs []error
-	add := func(kind, title, tmpl, what string) {
+	add := func(kind, audience, title, tmpl, what string) {
 		if strings.TrimSpace(tmpl) == "" {
 			return
 		}
@@ -109,28 +127,32 @@ func Parts(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (parts []Part, err
 		if terr != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", what, terr))
 		} else if text != "" {
-			parts = append(parts, Part{Kind: kind, Title: title, Text: text})
+			parts = append(parts, Part{Kind: kind, Audience: audience, Title: title, Text: text})
 		}
 	}
 	if rd := o.EffectiveRendered(); rd != nil {
-		add(KindTemplate, templateTitle(o), rd.Usage, "spec.usage of ClaimTemplate "+o.Spec.Template)
+		add(KindTemplate, AudienceUser, templateTitle(o), rd.Usage, "spec.usage of ClaimTemplate "+o.Spec.Template)
+		add(KindTemplate, AudiencePlatform, templateTitle(o), rd.PlatformUsage, "spec.platformUsage of ClaimTemplate "+o.Spec.Template)
 	}
 	if mc != nil {
-		add(KindCluster, "Access to "+mc.Name, mc.Spec.Usage, "spec.usage of ManagementCluster "+mc.Name)
+		add(KindCluster, AudienceUser, "Access to "+mc.Name, mc.Spec.Usage, "spec.usage of ManagementCluster "+mc.Name)
+		add(KindCluster, AudiencePlatform, "ManagementCluster "+mc.Name, mc.Spec.PlatformUsage, "spec.platformUsage of ManagementCluster "+mc.Name)
 	}
-	parts = append(parts, Part{Kind: KindRuntime, Title: "Status", Text: Runtime(o, mc)})
+	parts = append(parts, Part{Kind: KindRuntime, Audience: AudienceUser, Title: "Status", Text: Runtime(o, mc)})
 	for i := range parts {
 		parts[i].Text = bound(parts[i].Text)
 	}
 	return parts, errors.Join(errs...)
 }
 
-// Join is the usage text of parts: their texts, a blank line apart,
-// bounded by MaxText.
+// Join is the user-facing usage text of parts: the texts of the user
+// parts, a blank line apart, bounded by MaxText.
 func Join(parts []Part) string {
-	texts := make([]string, len(parts))
-	for i, p := range parts {
-		texts[i] = p.Text
+	texts := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if !Platform(p.Audience) {
+			texts = append(texts, p.Text)
+		}
 	}
 	return bound(strings.Join(texts, "\n\n"))
 }

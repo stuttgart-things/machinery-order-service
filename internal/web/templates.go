@@ -46,6 +46,7 @@ const styles = `<style>
         details { margin-bottom: 0.5rem; } summary { cursor: pointer; padding: 0.4rem 0; }
         pre.usage { white-space: pre-wrap; }
         .usage h3 { display: inline; font-size: 1rem; margin: 0; }
+        .usage h4 { font-size: 0.9rem; margin: 1rem 0 0.25rem; color: var(--hr-muted); } .usage h4:first-of-type { margin-top: 0; }
         .usage summary { padding: 0; } .usage[open] summary { margin-bottom: 0.75rem; }
         div.usage h3 { display: block; margin-bottom: 0.75rem; }
         .usage p, .usage ul, .usage ol { margin: 0.5rem 0; line-height: 1.5; } .usage ul, .usage ol { padding-left: 1.4rem; }
@@ -184,11 +185,12 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
       {{$info := .Info}}{{range infoKeys .Info}}<dt>{{.}}</dt><dd><code>{{index $info .}}</code></dd>{{end}}{{end}}
   </dl>
 </div>
-{{with usageView .Status.Usage}}{{if or .Template .Cluster .Text .Error}}
+{{with usageView .Status.Usage}}{{if or .Template .Cluster .Platform .Text .Error}}
 <h2>How to use</h2>
 {{range .Template}}<div class="card usage" data-kind="template"><h3>{{.Title}}</h3>{{markdown .Text}}</div>{{end}}
 {{$open := .ClusterOpen}}{{range .Cluster}}<details class="card usage" data-kind="cluster" id="usage-cluster"{{if $open}} open{{end}}><summary><h3>{{.Title}}</h3></summary>{{markdown .Text}}</details>{{end}}
 {{with .Text}}<div class="card usage">{{markdown .}}</div>{{end}}
+{{with .Platform}}<details class="card usage" data-kind="platform" id="usage-platform"><summary><h3>Platform details</h3></summary>{{range .}}<h4>{{.Title}}</h4>{{markdown .Text}}{{end}}</details>{{end}}
 {{with .Error}}<p class="muted">The usage text could not be rendered in full: {{.}}</p>{{end}}
 {{end}}{{end}}
 <h2>Timeline</h2>
