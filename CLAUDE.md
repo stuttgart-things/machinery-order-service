@@ -105,6 +105,13 @@ API (`apiRunnable`, every replica).
   recovered orders skip PROpen/Ready), `Recipient` (owner, else orderer),
   `HTTP` sender. The controller (`notify.go`) sends after the status update,
   to the cluster's `spec.notifications.homerun`, else `HOMERUN_URL`.
+- Inbox (#73): `api/v1alpha1` `Message` (namespaced, owned by its Order,
+  named `<order>-<history index>`, `status.readBy` per user), written by the
+  controller's `notify` (`store`) for every `notify.Messages` entry, also
+  when homerun2 is off or the cluster `disabled`. `internal/api/messages.go`
+  (`Messages` views mine/group/all, `MarkRead`, `Unread`), REST
+  `/api/v1/messages`, gRPC `ListMessages`/`MarkMessageRead`, UI
+  `internal/web/inbox.go` (`ui/inbox`).
 - `internal/usage` - usage text (#72 b): `Render` = cluster part
   (ManagementCluster `spec.usage`, text/template over `DataFor`) + `Runtime`
   part; template part waits for claim-machinery-api#198. The controller's

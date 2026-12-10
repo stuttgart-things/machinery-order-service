@@ -101,6 +101,8 @@ type OrderReconciler struct {
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=orders/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=orders/finalizers,verbs=update
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=managementclusters,verbs=get;list;watch
+// +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=messages,verbs=get;list;watch;create
+// +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=messages/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete

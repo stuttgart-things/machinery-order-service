@@ -14,6 +14,7 @@ _dir = file.modpath() + "/generated"
 crds = [
     yaml.decode(file.read(_dir + "/order.machinery.stuttgart-things.com_orders.yaml"))
     yaml.decode(file.read(_dir + "/order.machinery.stuttgart-things.com_managementclusters.yaml"))
+    yaml.decode(file.read(_dir + "/order.machinery.stuttgart-things.com_messages.yaml"))
 ] if config.installCRDs else []
 
 _role = yaml.decode(file.read(_dir + "/role.yaml"))

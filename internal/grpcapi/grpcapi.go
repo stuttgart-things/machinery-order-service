@@ -11,6 +11,7 @@ package grpcapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -348,6 +349,40 @@ func (s *Server) DismissOrder(ctx context.Context, req *orderv1.DismissOrderRequ
 		ResourceVersion: req.GetResourceVersion(), Reason: req.GetReason(),
 	})
 	return result(code, body, false)
+}
+
+// ListMessages implements orderv1.OrderServiceServer.
+func (s *Server) ListMessages(ctx context.Context, req *orderv1.ListMessagesRequest) (*orderv1.ListMessagesResponse, error) {
+	ms, err := s.API.Messages(ctx, caller(ctx), req.GetView(), req.GetUnreadOnly())
+	switch {
+	case errors.Is(err, api.ErrNotAdmin):
+		return nil, status.Error(codes.PermissionDenied, err.Error())
+	case errors.Is(err, api.ErrBadView):
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	case err != nil:
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	out := &orderv1.ListMessagesResponse{}
+	for _, m := range ms {
+		out.Messages = append(out.Messages, toMessage(m))
+	}
+	return out, nil
+}
+
+// MarkMessageRead implements orderv1.OrderServiceServer.
+func (s *Server) MarkMessageRead(ctx context.Context, req *orderv1.MarkMessageReadRequest) (*orderv1.Message, error) {
+	m, code, err := s.API.MarkRead(ctx, caller(ctx), req.GetId())
+	if err != nil {
+		return nil, status.Error(httpCode(code), err.Error())
+	}
+	return toMessage(m), nil
+}
+
+func toMessage(m api.InboxMessage) *orderv1.Message {
+	return &orderv1.Message{
+		Id: m.ID, OrderId: m.OrderID, Recipient: m.Recipient, RequestedBy: m.RequestedBy, Phase: m.Phase,
+		Title: m.Title, Text: m.Text, Severity: m.Severity, Url: m.URL, Time: timestamppb.New(m.Time), Read: m.Read,
+	}
 }
 
 // ListManagementClusters implements orderv1.OrderServiceServer.

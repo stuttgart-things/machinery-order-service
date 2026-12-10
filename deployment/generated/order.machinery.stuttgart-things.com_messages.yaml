@@ -1,0 +1,136 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: messages.order.machinery.stuttgart-things.com
+spec:
+  group: order.machinery.stuttgart-things.com
+  names:
+    kind: Message
+    listKind: MessageList
+    plural: messages
+    shortNames:
+    - msg
+    singular: message
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.orderId
+      name: Order
+      type: string
+    - jsonPath: .spec.recipient
+      name: Recipient
+      type: string
+    - jsonPath: .spec.phase
+      name: Phase
+      type: string
+    - jsonPath: .spec.title
+      name: Title
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Message is a message about an order in the service's inbox (#73).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              MessageSpec is one message about an order (#73), the same the service
+              pitches to homerun2 (#72). The controller writes it once; only the read
+              marks in the status change.
+            properties:
+              orderId:
+                description: |-
+                  OrderID is the order the message is about; the Message is owned by
+                  the Order and goes with it.
+                type: string
+              phase:
+                description: Phase is the order phase the message is about.
+                enum:
+                - Ordered
+                - Placed
+                - PROpen
+                - Merged
+                - Applied
+                - Recovered
+                - Building
+                - Ready
+                - TeardownPROpen
+                - TearingDown
+                - Deleted
+                - Cancelled
+                - Failed
+                - Dismissed
+                type: string
+              recipient:
+                description: |-
+                  Recipient is who the message is for: user:default/<name> or
+                  group:default/<team> (the order's owner, else its orderer).
+                type: string
+              requestedBy:
+                description: RequestedBy is the order's orderer, who also sees the
+                  message.
+                type: string
+              severity:
+                description: Severity is info, success, warning or error.
+                type: string
+              text:
+                description: Text is Markdown.
+                maxLength: 20000
+                type: string
+              time:
+                format: date-time
+                type: string
+              title:
+                type: string
+              url:
+                description: URL is the pull request or the order page.
+                type: string
+            required:
+            - orderId
+            - phase
+            - recipient
+            - text
+            - time
+            - title
+            type: object
+          status:
+            description: MessageStatus holds the read marks.
+            properties:
+              readBy:
+                description: |-
+                  ReadBy are the users (user:default/<name>) who marked the message
+                  read; a group message is read per member.
+                items:
+                  type: string
+                maxItems: 256
+                type: array
+                x-kubernetes-list-type: set
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

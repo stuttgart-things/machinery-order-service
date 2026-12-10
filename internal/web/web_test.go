@@ -55,7 +55,7 @@ func handlerWithGit(t *testing.T, a *auth.Authenticator, git api.Git, objs ...cl
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
-	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.Order{}).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.Order{}, &v1alpha1.Message{}).WithObjects(objs...).Build()
 	srv := &api.Server{Client: c, Namespace: "orders", Hub: api.NewHub(), BasePath: "/orders", Auth: a}
 	if git != nil {
 		srv.Git = git
@@ -553,5 +553,43 @@ func TestDetailShowsUsage(t *testing.T) {
 	}
 	if _, body := get(t, h, "/orders/ui/orders/ord-u/body", nil); !strings.Contains(body, "How to use") {
 		t.Error("the live-updated body has no usage")
+	}
+}
+
+// #73: the inbox lists the messages, marks one read in place, links the
+// order with relative URLs; the list's nav shows the unread count.
+func TestInbox(t *testing.T) {
+	msg := &v1alpha1.Message{
+		ObjectMeta: metav1.ObjectMeta{Name: "ord-a-2", Namespace: "orders"},
+		Spec: v1alpha1.MessageSpec{
+			OrderID: "ord-a", Recipient: "user:default/alice", Phase: v1alpha1.PhasePROpen,
+			Title: "Order ord-a: pull request open", Text: "please review <b>", Severity: "info",
+			URL: "https://github.com/o/r/pull/7", Time: metav1.Now(),
+		},
+	}
+	h, c := handler(t, nil, order("ord-a", "user:default/alice", v1alpha1.PhasePROpen), msg)
+	code, body := get(t, h, "/orders/ui/inbox", nil)
+	if code != 200 || !strings.Contains(body, `<tr id="msg-ord-a-2" class="unread">`) || !strings.Contains(body, "please review &lt;b&gt;") ||
+		!strings.Contains(body, `href="ui/orders/ord-a"`) || !strings.Contains(body, `hx-post="ui/inbox/ord-a-2/read"`) || !strings.Contains(body, "1 unread") {
+		t.Fatalf("%d\n%s", code, body)
+	}
+	if m := absolute.FindString(strings.Replace(body, `<base href="/orders/">`, "", 1)); m != "" {
+		t.Errorf("absolute URL %q", m)
+	}
+	if _, list := get(t, h, "/orders/ui/", nil); !strings.Contains(list, `<a href="ui/inbox">Inbox (1)</a>`) {
+		t.Errorf("no unread count in the nav:\n%s", list)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/orders/ui/inbox/ord-a-2/read", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<tr id="msg-ord-a-2" class="">`) || strings.Contains(rec.Body.String(), "Mark read") {
+		t.Fatalf("read: %d %s", rec.Code, rec.Body)
+	}
+	m := &v1alpha1.Message{}
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "orders", Name: "ord-a-2"}, m); err != nil || !slices.Contains(m.Status.ReadBy, "anonymous") {
+		t.Fatalf("readBy %v %v", m.Status.ReadBy, err)
+	}
+	if _, rows := get(t, h, "/orders/ui/inbox/rows?view=mine", nil); !strings.Contains(rows, `<span class="muted">read</span>`) {
+		t.Errorf("rows:\n%s", rows)
 	}
 }
