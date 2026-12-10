@@ -771,6 +771,37 @@ spec:
                       Error is why the cluster's usage template could not be rendered;
                       Text then holds only the runtime part.
                     type: string
+                  parts:
+                    description: |-
+                      Parts are the parts Text is joined from, in that order: the
+                      template's, the cluster's, the runtime part. Text stays the one
+                      text for clients that do not show them apart.
+                    items:
+                      description: UsagePart is one part of an order's usage text.
+                      properties:
+                        kind:
+                          description: |-
+                            Kind is where the part comes from: the ClaimTemplate's spec.usage
+                            (template), the ManagementCluster's (cluster) or the service
+                            (runtime: the XR and its live status).
+                          enum:
+                          - template
+                          - cluster
+                          - runtime
+                          type: string
+                        text:
+                          description: Text is Markdown, like UsageStatus.Text.
+                          type: string
+                        title:
+                          description: Title is a plain-text heading, e.g. "Access
+                            to machinery-labul".
+                          type: string
+                      required:
+                      - kind
+                      - text
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
                   renderedAt:
                     description: RenderedAt is when Text last changed.
                     format: date-time

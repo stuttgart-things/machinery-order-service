@@ -70,37 +70,85 @@ func DataFor(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) Data {
 	}
 }
 
+// Part kinds, in the order Render joins them.
+const (
+	KindTemplate = "template"
+	KindCluster  = "cluster"
+	KindRuntime  = "runtime"
+)
+
+// Part is one part of the usage text: its Kind (template, cluster,
+// runtime), a plain-text Title and Markdown Text. Clients that show the
+// parts apart (the UI: the template part first, the cluster part folded)
+// use them; everyone else reads Render's joined text.
+type Part struct {
+	Kind  string
+	Title string
+	Text  string
+}
+
 // Render is the usage text of order o on cluster mc (nil: unknown): the
 // template part, the cluster part, the runtime part. err is about the
 // template and cluster parts only: a part that fails is left out, the
 // others stay.
 func Render(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (text string, err error) {
-	var parts []string
+	parts, err := Parts(o, mc)
+	return Join(parts), err
+}
+
+// Parts are the parts Render joins, each bounded by MaxText. A part whose
+// template is empty or renders to nothing is left out; the runtime part is
+// always there.
+func Parts(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (parts []Part, err error) {
 	var errs []error
-	add := func(tmpl, what string) {
+	add := func(kind, title, tmpl, what string) {
 		if strings.TrimSpace(tmpl) == "" {
 			return
 		}
-		part, terr := Execute(tmpl, DataFor(o, mc))
+		text, terr := Execute(tmpl, DataFor(o, mc))
 		if terr != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", what, terr))
-		} else if part != "" {
-			parts = append(parts, part)
+		} else if text != "" {
+			parts = append(parts, Part{Kind: kind, Title: title, Text: text})
 		}
 	}
 	if rd := o.EffectiveRendered(); rd != nil {
-		add(rd.Usage, "spec.usage of ClaimTemplate "+o.Spec.Template)
+		add(KindTemplate, templateTitle(o), rd.Usage, "spec.usage of ClaimTemplate "+o.Spec.Template)
 	}
 	if mc != nil {
-		add(mc.Spec.Usage, "spec.usage of ManagementCluster "+mc.Name)
+		add(KindCluster, "Access to "+mc.Name, mc.Spec.Usage, "spec.usage of ManagementCluster "+mc.Name)
 	}
-	err = errors.Join(errs...)
-	parts = append(parts, Runtime(o, mc))
-	text = strings.Join(parts, "\n\n")
+	parts = append(parts, Part{Kind: KindRuntime, Title: "Status", Text: Runtime(o, mc)})
+	for i := range parts {
+		parts[i].Text = bound(parts[i].Text)
+	}
+	return parts, errors.Join(errs...)
+}
+
+// Join is the usage text of parts: their texts, a blank line apart,
+// bounded by MaxText.
+func Join(parts []Part) string {
+	texts := make([]string, len(parts))
+	for i, p := range parts {
+		texts[i] = p.Text
+	}
+	return bound(strings.Join(texts, "\n\n"))
+}
+
+func bound(text string) string {
 	if len(text) > MaxText {
-		text = text[:MaxText] + "\n\n…"
+		return text[:MaxText] + "\n\n…"
 	}
-	return text, err
+	return text
+}
+
+// templateTitle names what the order built: "MinioBucket dev-mcfly-usage",
+// before the XR is known the template.
+func templateTitle(o *v1alpha1.Order) string {
+	if x := o.Status.XRRef; x != nil && x.Kind != "" {
+		return x.Kind + " " + x.Name
+	}
+	return o.Spec.Template
 }
 
 // Execute renders one usage template. A missing key is an empty string,

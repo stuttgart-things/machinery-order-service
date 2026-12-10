@@ -142,6 +142,10 @@ func TestUsageWhileReady(t *testing.T) {
 		!strings.Contains(u.Text, "- cpu: `4`") {
 		t.Fatalf("usage %+v", u)
 	}
+	if len(u.Parts) != 3 || u.Parts[0].Kind != "template" || u.Parts[0].Text != "Template part for use." ||
+		u.Parts[1].Kind != "cluster" || u.Parts[1].Title != "Access to "+mc.Name || u.Parts[2].Kind != "runtime" {
+		t.Fatalf("usage parts %+v", u.Parts)
+	}
 	ready := waitSent(t, e, "ord-00000000u001", 2)[1]
 	if !strings.Contains(ready.Message.Message, "VM **use** answers on 10.31.103.5") {
 		t.Fatalf("Ready message %+v", ready)

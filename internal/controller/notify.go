@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -137,13 +138,23 @@ func (r *OrderReconciler) refreshUsage(ctx context.Context, o *v1alpha1.Order) {
 		// the runtime part does without the cluster
 		mc = nil
 	}
-	text, rerr := usage.Render(o, mc)
+	ps, rerr := usage.Parts(o, mc)
 	why := ""
 	if rerr != nil {
 		why = rerr.Error()
 	}
+	text := usage.Join(ps)
+	parts := make([]v1alpha1.UsagePart, len(ps))
+	for i, p := range ps {
+		parts[i] = v1alpha1.UsagePart{Kind: p.Kind, Title: p.Title, Text: p.Text}
+	}
+	// An order rendered before status.usage.parts existed gets them on its
+	// next reconcile; RenderedAt stays, the text did not change.
 	if u := o.Status.Usage; u != nil && u.Text == text && u.Error == why {
+		if !slices.Equal(u.Parts, parts) {
+			u.Parts = parts
+		}
 		return
 	}
-	o.Status.Usage = &v1alpha1.UsageStatus{Text: text, Error: why, RenderedAt: metav1.Now()}
+	o.Status.Usage = &v1alpha1.UsageStatus{Text: text, Error: why, Parts: parts, RenderedAt: metav1.Now()}
 }

@@ -444,6 +444,26 @@ type UsageStatus struct {
 	// Text then holds only the runtime part.
 	// +optional
 	Error string `json:"error,omitempty"`
+	// Parts are the parts Text is joined from, in that order: the
+	// template's, the cluster's, the runtime part. Text stays the one
+	// text for clients that do not show them apart.
+	// +optional
+	// +listType=atomic
+	Parts []UsagePart `json:"parts,omitempty"`
+}
+
+// UsagePart is one part of an order's usage text.
+type UsagePart struct {
+	// Kind is where the part comes from: the ClaimTemplate's spec.usage
+	// (template), the ManagementCluster's (cluster) or the service
+	// (runtime: the XR and its live status).
+	// +kubebuilder:validation:Enum=template;cluster;runtime
+	Kind string `json:"kind"`
+	// Title is a plain-text heading, e.g. "Access to machinery-labul".
+	// +optional
+	Title string `json:"title,omitempty"`
+	// Text is Markdown, like UsageStatus.Text.
+	Text string `json:"text"`
 }
 
 // LiveStatus is the XR as machinery sees it.

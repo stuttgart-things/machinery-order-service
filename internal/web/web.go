@@ -515,6 +515,8 @@ var funcs = template.FuncMap{
 	"timeline":   timeline,
 	"ago":        ago,
 	"infoKeys":   infoKeys,
+	"markdown":   markdown,
+	"usageView":  viewUsage,
 	"join":       strings.Join,
 	// groupNames shows groups without the Backstage default namespace.
 	"groupNames": func(gs []string) string {

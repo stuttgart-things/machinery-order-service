@@ -45,6 +45,13 @@ const styles = `<style>
         .timeline li.todo { opacity: 0.5; } .timeline small { display: block; color: var(--hr-muted); }
         details { margin-bottom: 0.5rem; } summary { cursor: pointer; padding: 0.4rem 0; }
         pre.usage { white-space: pre-wrap; }
+        .usage h3 { display: inline; font-size: 1rem; margin: 0; }
+        .usage summary { padding: 0; } .usage[open] summary { margin-bottom: 0.75rem; }
+        div.usage h3 { display: block; margin-bottom: 0.75rem; }
+        .usage p, .usage ul, .usage ol { margin: 0.5rem 0; line-height: 1.5; } .usage ul, .usage ol { padding-left: 1.4rem; }
+        .usage code { background: var(--hr-bg); border: 1px solid var(--hr-border); border-radius: 4px; padding: 0 0.25rem; overflow-wrap: anywhere; }
+        .usage pre code { background: none; border: 0; padding: 0; }
+        .usage a { overflow-wrap: anywhere; } .usage a:hover { text-decoration: underline; }
         pre { background: var(--hr-bg); border: 1px solid var(--hr-border); border-radius: 8px; padding: 0.75rem; overflow-x: auto; }
         button.danger { background: transparent; color: #ef4444; border: 1px solid #ef4444; border-radius: 6px; padding: 0.4rem 1rem; cursor: pointer; }
         .error { color: #ef4444; margin-top: 0.5rem; } .muted { color: var(--hr-muted); }
@@ -177,11 +184,13 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
       {{$info := .Info}}{{range infoKeys .Info}}<dt>{{.}}</dt><dd><code>{{index $info .}}</code></dd>{{end}}{{end}}
   </dl>
 </div>
-{{with .Status.Usage}}
+{{with usageView .Status.Usage}}{{if or .Template .Cluster .Text .Error}}
 <h2>How to use</h2>
-<pre class="usage">{{.Text}}</pre>
-{{with .Error}}<p class="muted">The cluster's usage text could not be rendered: {{.}}</p>{{end}}
-{{end}}
+{{range .Template}}<div class="card usage" data-kind="template"><h3>{{.Title}}</h3>{{markdown .Text}}</div>{{end}}
+{{$open := .ClusterOpen}}{{range .Cluster}}<details class="card usage" data-kind="cluster" id="usage-cluster"{{if $open}} open{{end}}><summary><h3>{{.Title}}</h3></summary>{{markdown .Text}}</details>{{end}}
+{{with .Text}}<div class="card usage">{{markdown .}}</div>{{end}}
+{{with .Error}}<p class="muted">The usage text could not be rendered in full: {{.}}</p>{{end}}
+{{end}}{{end}}
 <h2>Timeline</h2>
 <ol class="timeline">{{range timeline .}}<li class="{{.State}}"><strong>{{.Phase}}</strong>{{with .Time}}<small>{{.}}</small>{{end}}{{with .Message}}<small>{{.}}</small>{{end}}{{range .Notes}}<small class="note">{{.}}</small>{{end}}</li>{{end}}</ol>
 {{end}}
@@ -243,6 +252,18 @@ var detailTmpl = template.Must(template.New("detail").Funcs(funcs).Parse(detailB
         var es = new EventSource('ui/events?id={{.Order.Name}}');
         es.addEventListener('order', function () {
             htmx.ajax('GET', 'ui/orders/{{.Order.Name}}/body', '#detail');
+        });
+        // A folded part the reader opened (or closed) stays so across the
+        // live updates, which replace #detail.
+        var folded = {};
+        document.addEventListener('toggle', function (e) {
+            if (e.target.id) folded[e.target.id] = e.target.open;
+        }, true);
+        document.body.addEventListener('htmx:afterSwap', function () {
+            for (var id in folded) {
+                var d = document.getElementById(id);
+                if (d && d.open !== folded[id]) d.open = folded[id];
+            }
         });
     })();
     </script>

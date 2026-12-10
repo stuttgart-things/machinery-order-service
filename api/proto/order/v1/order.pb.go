@@ -1851,7 +1851,10 @@ type Usage struct {
 	RenderedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=rendered_at,json=renderedAt,proto3" json:"rendered_at,omitempty"`
 	// error is why the cluster's usage template failed; text then holds only
 	// the runtime part.
-	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	// parts are the parts text is joined from, in that order: the
+	// template's, the cluster's, the runtime part.
+	Parts         []*UsagePart `protobuf:"bytes,4,rep,name=parts,proto3" json:"parts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1907,6 +1910,78 @@ func (x *Usage) GetError() string {
 	return ""
 }
 
+func (x *Usage) GetParts() []*UsagePart {
+	if x != nil {
+		return x.Parts
+	}
+	return nil
+}
+
+// UsagePart is one part of an order's usage text.
+type UsagePart struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind is template (ClaimTemplate spec.usage), cluster (ManagementCluster
+	// spec.usage) or runtime (the XR and its live status).
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// title is a plain-text heading, e.g. "Access to machinery-labul".
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// text is Markdown.
+	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsagePart) Reset() {
+	*x = UsagePart{}
+	mi := &file_order_v1_order_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsagePart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsagePart) ProtoMessage() {}
+
+func (x *UsagePart) ProtoReflect() protoreflect.Message {
+	mi := &file_order_v1_order_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsagePart.ProtoReflect.Descriptor instead.
+func (*UsagePart) Descriptor() ([]byte, []int) {
+	return file_order_v1_order_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UsagePart) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *UsagePart) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *UsagePart) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 type Teardown struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Attempt       int32                  `protobuf:"varint,1,opt,name=attempt,proto3" json:"attempt,omitempty"`
@@ -1922,7 +1997,7 @@ type Teardown struct {
 
 func (x *Teardown) Reset() {
 	*x = Teardown{}
-	mi := &file_order_v1_order_proto_msgTypes[27]
+	mi := &file_order_v1_order_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1934,7 +2009,7 @@ func (x *Teardown) String() string {
 func (*Teardown) ProtoMessage() {}
 
 func (x *Teardown) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[27]
+	mi := &file_order_v1_order_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1947,7 +2022,7 @@ func (x *Teardown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Teardown.ProtoReflect.Descriptor instead.
 func (*Teardown) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{27}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Teardown) GetAttempt() int32 {
@@ -2005,7 +2080,7 @@ type PullRequest struct {
 
 func (x *PullRequest) Reset() {
 	*x = PullRequest{}
-	mi := &file_order_v1_order_proto_msgTypes[28]
+	mi := &file_order_v1_order_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2017,7 +2092,7 @@ func (x *PullRequest) String() string {
 func (*PullRequest) ProtoMessage() {}
 
 func (x *PullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[28]
+	mi := &file_order_v1_order_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2030,7 +2105,7 @@ func (x *PullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullRequest.ProtoReflect.Descriptor instead.
 func (*PullRequest) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{28}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PullRequest) GetNumber() int32 {
@@ -2073,7 +2148,7 @@ type XRRef struct {
 
 func (x *XRRef) Reset() {
 	*x = XRRef{}
-	mi := &file_order_v1_order_proto_msgTypes[29]
+	mi := &file_order_v1_order_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2085,7 +2160,7 @@ func (x *XRRef) String() string {
 func (*XRRef) ProtoMessage() {}
 
 func (x *XRRef) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[29]
+	mi := &file_order_v1_order_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2098,7 +2173,7 @@ func (x *XRRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use XRRef.ProtoReflect.Descriptor instead.
 func (*XRRef) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{29}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *XRRef) GetApiVersion() string {
@@ -2144,7 +2219,7 @@ type Live struct {
 
 func (x *Live) Reset() {
 	*x = Live{}
-	mi := &file_order_v1_order_proto_msgTypes[30]
+	mi := &file_order_v1_order_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2156,7 +2231,7 @@ func (x *Live) String() string {
 func (*Live) ProtoMessage() {}
 
 func (x *Live) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[30]
+	mi := &file_order_v1_order_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2169,7 +2244,7 @@ func (x *Live) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Live.ProtoReflect.Descriptor instead.
 func (*Live) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{30}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Live) GetFound() bool {
@@ -2232,7 +2307,7 @@ type PhaseTransition struct {
 
 func (x *PhaseTransition) Reset() {
 	*x = PhaseTransition{}
-	mi := &file_order_v1_order_proto_msgTypes[31]
+	mi := &file_order_v1_order_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2244,7 +2319,7 @@ func (x *PhaseTransition) String() string {
 func (*PhaseTransition) ProtoMessage() {}
 
 func (x *PhaseTransition) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[31]
+	mi := &file_order_v1_order_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2257,7 +2332,7 @@ func (x *PhaseTransition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PhaseTransition.ProtoReflect.Descriptor instead.
 func (*PhaseTransition) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{31}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *PhaseTransition) GetPhase() string {
@@ -2294,7 +2369,7 @@ type Condition struct {
 
 func (x *Condition) Reset() {
 	*x = Condition{}
-	mi := &file_order_v1_order_proto_msgTypes[32]
+	mi := &file_order_v1_order_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2306,7 +2381,7 @@ func (x *Condition) String() string {
 func (*Condition) ProtoMessage() {}
 
 func (x *Condition) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[32]
+	mi := &file_order_v1_order_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2319,7 +2394,7 @@ func (x *Condition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Condition.ProtoReflect.Descriptor instead.
 func (*Condition) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{32}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Condition) GetType() string {
@@ -2369,7 +2444,7 @@ type Rendered struct {
 
 func (x *Rendered) Reset() {
 	*x = Rendered{}
-	mi := &file_order_v1_order_proto_msgTypes[33]
+	mi := &file_order_v1_order_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2381,7 +2456,7 @@ func (x *Rendered) String() string {
 func (*Rendered) ProtoMessage() {}
 
 func (x *Rendered) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[33]
+	mi := &file_order_v1_order_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2394,7 +2469,7 @@ func (x *Rendered) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Rendered.ProtoReflect.Descriptor instead.
 func (*Rendered) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{33}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Rendered) GetParameters() *structpb.Struct {
@@ -2428,7 +2503,7 @@ type RenderedFile struct {
 
 func (x *RenderedFile) Reset() {
 	*x = RenderedFile{}
-	mi := &file_order_v1_order_proto_msgTypes[34]
+	mi := &file_order_v1_order_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2440,7 +2515,7 @@ func (x *RenderedFile) String() string {
 func (*RenderedFile) ProtoMessage() {}
 
 func (x *RenderedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_order_v1_order_proto_msgTypes[34]
+	mi := &file_order_v1_order_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2453,7 +2528,7 @@ func (x *RenderedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenderedFile.ProtoReflect.Descriptor instead.
 func (*RenderedFile) Descriptor() ([]byte, []int) {
-	return file_order_v1_order_proto_rawDescGZIP(), []int{34}
+	return file_order_v1_order_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RenderedFile) GetPath() string {
@@ -2628,12 +2703,17 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"\x03url\x18\t \x01(\tR\x03url\x12.\n" +
 	"\x04time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x12\n" +
-	"\x04read\x18\v \x01(\bR\x04read\"n\n" +
+	"\x04read\x18\v \x01(\bR\x04read\"\x99\x01\n" +
 	"\x05Usage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12;\n" +
 	"\vrendered_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"renderedAt\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xdb\x01\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x12)\n" +
+	"\x05parts\x18\x04 \x03(\v2\x13.order.v1.UsagePartR\x05parts\"I\n" +
+	"\tUsagePart\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"\xdb\x01\n" +
 	"\bTeardown\x12\x18\n" +
 	"\aattempt\x18\x01 \x01(\x05R\aattempt\x12!\n" +
 	"\frequested_by\x18\x02 \x01(\tR\vrequestedBy\x12\x16\n" +
@@ -2712,7 +2792,7 @@ func file_order_v1_order_proto_rawDescGZIP() []byte {
 	return file_order_v1_order_proto_rawDescData
 }
 
-var file_order_v1_order_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_order_v1_order_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_order_v1_order_proto_goTypes = []any{
 	(*CreateOrderRequest)(nil),             // 0: order.v1.CreateOrderRequest
 	(*GetOrderRequest)(nil),                // 1: order.v1.GetOrderRequest
@@ -2741,22 +2821,23 @@ var file_order_v1_order_proto_goTypes = []any{
 	(*MarkMessageReadRequest)(nil),         // 24: order.v1.MarkMessageReadRequest
 	(*Message)(nil),                        // 25: order.v1.Message
 	(*Usage)(nil),                          // 26: order.v1.Usage
-	(*Teardown)(nil),                       // 27: order.v1.Teardown
-	(*PullRequest)(nil),                    // 28: order.v1.PullRequest
-	(*XRRef)(nil),                          // 29: order.v1.XRRef
-	(*Live)(nil),                           // 30: order.v1.Live
-	(*PhaseTransition)(nil),                // 31: order.v1.PhaseTransition
-	(*Condition)(nil),                      // 32: order.v1.Condition
-	(*Rendered)(nil),                       // 33: order.v1.Rendered
-	(*RenderedFile)(nil),                   // 34: order.v1.RenderedFile
-	nil,                                    // 35: order.v1.AutoMergeRule.ParametersEntry
-	nil,                                    // 36: order.v1.AutoMergeRule.ParameterPrefixesEntry
-	nil,                                    // 37: order.v1.Live.InfoEntry
-	(*structpb.Struct)(nil),                // 38: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),          // 39: google.protobuf.Timestamp
+	(*UsagePart)(nil),                      // 27: order.v1.UsagePart
+	(*Teardown)(nil),                       // 28: order.v1.Teardown
+	(*PullRequest)(nil),                    // 29: order.v1.PullRequest
+	(*XRRef)(nil),                          // 30: order.v1.XRRef
+	(*Live)(nil),                           // 31: order.v1.Live
+	(*PhaseTransition)(nil),                // 32: order.v1.PhaseTransition
+	(*Condition)(nil),                      // 33: order.v1.Condition
+	(*Rendered)(nil),                       // 34: order.v1.Rendered
+	(*RenderedFile)(nil),                   // 35: order.v1.RenderedFile
+	nil,                                    // 36: order.v1.AutoMergeRule.ParametersEntry
+	nil,                                    // 37: order.v1.AutoMergeRule.ParameterPrefixesEntry
+	nil,                                    // 38: order.v1.Live.InfoEntry
+	(*structpb.Struct)(nil),                // 39: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),          // 40: google.protobuf.Timestamp
 }
 var file_order_v1_order_proto_depIdxs = []int32{
-	38, // 0: order.v1.CreateOrderRequest.parameters:type_name -> google.protobuf.Struct
+	39, // 0: order.v1.CreateOrderRequest.parameters:type_name -> google.protobuf.Struct
 	2,  // 1: order.v1.ListOrdersRequest.filter:type_name -> order.v1.OrderFilter
 	21, // 2: order.v1.ListOrdersResponse.orders:type_name -> order.v1.Order
 	2,  // 3: order.v1.WatchOrdersRequest.filter:type_name -> order.v1.OrderFilter
@@ -2764,64 +2845,65 @@ var file_order_v1_order_proto_depIdxs = []int32{
 	12, // 5: order.v1.ListManagementClustersResponse.clusters:type_name -> order.v1.ManagementCluster
 	19, // 6: order.v1.ManagementCluster.auto_merge_rules:type_name -> order.v1.AutoMergeRule
 	16, // 7: order.v1.ListTemplatesResponse.templates:type_name -> order.v1.Template
-	38, // 8: order.v1.Template.template:type_name -> google.protobuf.Struct
+	39, // 8: order.v1.Template.template:type_name -> google.protobuf.Struct
 	18, // 9: order.v1.Template.management_clusters:type_name -> order.v1.TemplateCluster
 	17, // 10: order.v1.Template.placement:type_name -> order.v1.Placement
-	35, // 11: order.v1.AutoMergeRule.parameters:type_name -> order.v1.AutoMergeRule.ParametersEntry
-	36, // 12: order.v1.AutoMergeRule.parameter_prefixes:type_name -> order.v1.AutoMergeRule.ParameterPrefixesEntry
-	39, // 13: order.v1.Order.created_at:type_name -> google.protobuf.Timestamp
-	38, // 14: order.v1.Order.parameters:type_name -> google.protobuf.Struct
-	27, // 15: order.v1.Order.teardown:type_name -> order.v1.Teardown
-	28, // 16: order.v1.Order.pull_request:type_name -> order.v1.PullRequest
-	29, // 17: order.v1.Order.xr_ref:type_name -> order.v1.XRRef
-	30, // 18: order.v1.Order.live:type_name -> order.v1.Live
-	31, // 19: order.v1.Order.history:type_name -> order.v1.PhaseTransition
-	32, // 20: order.v1.Order.conditions:type_name -> order.v1.Condition
-	33, // 21: order.v1.Order.rendered:type_name -> order.v1.Rendered
+	36, // 11: order.v1.AutoMergeRule.parameters:type_name -> order.v1.AutoMergeRule.ParametersEntry
+	37, // 12: order.v1.AutoMergeRule.parameter_prefixes:type_name -> order.v1.AutoMergeRule.ParameterPrefixesEntry
+	40, // 13: order.v1.Order.created_at:type_name -> google.protobuf.Timestamp
+	39, // 14: order.v1.Order.parameters:type_name -> google.protobuf.Struct
+	28, // 15: order.v1.Order.teardown:type_name -> order.v1.Teardown
+	29, // 16: order.v1.Order.pull_request:type_name -> order.v1.PullRequest
+	30, // 17: order.v1.Order.xr_ref:type_name -> order.v1.XRRef
+	31, // 18: order.v1.Order.live:type_name -> order.v1.Live
+	32, // 19: order.v1.Order.history:type_name -> order.v1.PhaseTransition
+	33, // 20: order.v1.Order.conditions:type_name -> order.v1.Condition
+	34, // 21: order.v1.Order.rendered:type_name -> order.v1.Rendered
 	26, // 22: order.v1.Order.usage:type_name -> order.v1.Usage
 	25, // 23: order.v1.ListMessagesResponse.messages:type_name -> order.v1.Message
-	39, // 24: order.v1.Message.time:type_name -> google.protobuf.Timestamp
-	39, // 25: order.v1.Usage.rendered_at:type_name -> google.protobuf.Timestamp
-	28, // 26: order.v1.Teardown.pull_request:type_name -> order.v1.PullRequest
-	37, // 27: order.v1.Live.info:type_name -> order.v1.Live.InfoEntry
-	39, // 28: order.v1.Live.observed_at:type_name -> google.protobuf.Timestamp
-	39, // 29: order.v1.Live.last_seen_at:type_name -> google.protobuf.Timestamp
-	39, // 30: order.v1.PhaseTransition.time:type_name -> google.protobuf.Timestamp
-	39, // 31: order.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
-	38, // 32: order.v1.Rendered.parameters:type_name -> google.protobuf.Struct
-	34, // 33: order.v1.Rendered.files:type_name -> order.v1.RenderedFile
-	39, // 34: order.v1.Rendered.rendered_at:type_name -> google.protobuf.Timestamp
-	20, // 35: order.v1.AutoMergeRule.ParametersEntry.value:type_name -> order.v1.StringList
-	20, // 36: order.v1.AutoMergeRule.ParameterPrefixesEntry.value:type_name -> order.v1.StringList
-	0,  // 37: order.v1.OrderService.CreateOrder:input_type -> order.v1.CreateOrderRequest
-	1,  // 38: order.v1.OrderService.GetOrder:input_type -> order.v1.GetOrderRequest
-	3,  // 39: order.v1.OrderService.ListOrders:input_type -> order.v1.ListOrdersRequest
-	5,  // 40: order.v1.OrderService.WatchOrders:input_type -> order.v1.WatchOrdersRequest
-	7,  // 41: order.v1.OrderService.CancelOrder:input_type -> order.v1.CancelOrderRequest
-	8,  // 42: order.v1.OrderService.TeardownOrder:input_type -> order.v1.TeardownOrderRequest
-	9,  // 43: order.v1.OrderService.DismissOrder:input_type -> order.v1.DismissOrderRequest
-	22, // 44: order.v1.OrderService.ListMessages:input_type -> order.v1.ListMessagesRequest
-	24, // 45: order.v1.OrderService.MarkMessageRead:input_type -> order.v1.MarkMessageReadRequest
-	10, // 46: order.v1.OrderService.ListManagementClusters:input_type -> order.v1.ListManagementClustersRequest
-	13, // 47: order.v1.OrderService.ListTemplates:input_type -> order.v1.ListTemplatesRequest
-	15, // 48: order.v1.OrderService.GetTemplate:input_type -> order.v1.GetTemplateRequest
-	21, // 49: order.v1.OrderService.CreateOrder:output_type -> order.v1.Order
-	21, // 50: order.v1.OrderService.GetOrder:output_type -> order.v1.Order
-	4,  // 51: order.v1.OrderService.ListOrders:output_type -> order.v1.ListOrdersResponse
-	6,  // 52: order.v1.OrderService.WatchOrders:output_type -> order.v1.OrderEvent
-	21, // 53: order.v1.OrderService.CancelOrder:output_type -> order.v1.Order
-	21, // 54: order.v1.OrderService.TeardownOrder:output_type -> order.v1.Order
-	21, // 55: order.v1.OrderService.DismissOrder:output_type -> order.v1.Order
-	23, // 56: order.v1.OrderService.ListMessages:output_type -> order.v1.ListMessagesResponse
-	25, // 57: order.v1.OrderService.MarkMessageRead:output_type -> order.v1.Message
-	11, // 58: order.v1.OrderService.ListManagementClusters:output_type -> order.v1.ListManagementClustersResponse
-	14, // 59: order.v1.OrderService.ListTemplates:output_type -> order.v1.ListTemplatesResponse
-	16, // 60: order.v1.OrderService.GetTemplate:output_type -> order.v1.Template
-	49, // [49:61] is the sub-list for method output_type
-	37, // [37:49] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	40, // 24: order.v1.Message.time:type_name -> google.protobuf.Timestamp
+	40, // 25: order.v1.Usage.rendered_at:type_name -> google.protobuf.Timestamp
+	27, // 26: order.v1.Usage.parts:type_name -> order.v1.UsagePart
+	29, // 27: order.v1.Teardown.pull_request:type_name -> order.v1.PullRequest
+	38, // 28: order.v1.Live.info:type_name -> order.v1.Live.InfoEntry
+	40, // 29: order.v1.Live.observed_at:type_name -> google.protobuf.Timestamp
+	40, // 30: order.v1.Live.last_seen_at:type_name -> google.protobuf.Timestamp
+	40, // 31: order.v1.PhaseTransition.time:type_name -> google.protobuf.Timestamp
+	40, // 32: order.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
+	39, // 33: order.v1.Rendered.parameters:type_name -> google.protobuf.Struct
+	35, // 34: order.v1.Rendered.files:type_name -> order.v1.RenderedFile
+	40, // 35: order.v1.Rendered.rendered_at:type_name -> google.protobuf.Timestamp
+	20, // 36: order.v1.AutoMergeRule.ParametersEntry.value:type_name -> order.v1.StringList
+	20, // 37: order.v1.AutoMergeRule.ParameterPrefixesEntry.value:type_name -> order.v1.StringList
+	0,  // 38: order.v1.OrderService.CreateOrder:input_type -> order.v1.CreateOrderRequest
+	1,  // 39: order.v1.OrderService.GetOrder:input_type -> order.v1.GetOrderRequest
+	3,  // 40: order.v1.OrderService.ListOrders:input_type -> order.v1.ListOrdersRequest
+	5,  // 41: order.v1.OrderService.WatchOrders:input_type -> order.v1.WatchOrdersRequest
+	7,  // 42: order.v1.OrderService.CancelOrder:input_type -> order.v1.CancelOrderRequest
+	8,  // 43: order.v1.OrderService.TeardownOrder:input_type -> order.v1.TeardownOrderRequest
+	9,  // 44: order.v1.OrderService.DismissOrder:input_type -> order.v1.DismissOrderRequest
+	22, // 45: order.v1.OrderService.ListMessages:input_type -> order.v1.ListMessagesRequest
+	24, // 46: order.v1.OrderService.MarkMessageRead:input_type -> order.v1.MarkMessageReadRequest
+	10, // 47: order.v1.OrderService.ListManagementClusters:input_type -> order.v1.ListManagementClustersRequest
+	13, // 48: order.v1.OrderService.ListTemplates:input_type -> order.v1.ListTemplatesRequest
+	15, // 49: order.v1.OrderService.GetTemplate:input_type -> order.v1.GetTemplateRequest
+	21, // 50: order.v1.OrderService.CreateOrder:output_type -> order.v1.Order
+	21, // 51: order.v1.OrderService.GetOrder:output_type -> order.v1.Order
+	4,  // 52: order.v1.OrderService.ListOrders:output_type -> order.v1.ListOrdersResponse
+	6,  // 53: order.v1.OrderService.WatchOrders:output_type -> order.v1.OrderEvent
+	21, // 54: order.v1.OrderService.CancelOrder:output_type -> order.v1.Order
+	21, // 55: order.v1.OrderService.TeardownOrder:output_type -> order.v1.Order
+	21, // 56: order.v1.OrderService.DismissOrder:output_type -> order.v1.Order
+	23, // 57: order.v1.OrderService.ListMessages:output_type -> order.v1.ListMessagesResponse
+	25, // 58: order.v1.OrderService.MarkMessageRead:output_type -> order.v1.Message
+	11, // 59: order.v1.OrderService.ListManagementClusters:output_type -> order.v1.ListManagementClustersResponse
+	14, // 60: order.v1.OrderService.ListTemplates:output_type -> order.v1.ListTemplatesResponse
+	16, // 61: order.v1.OrderService.GetTemplate:output_type -> order.v1.Template
+	50, // [50:62] is the sub-list for method output_type
+	38, // [38:50] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_order_v1_order_proto_init() }
@@ -2835,7 +2917,7 @@ func file_order_v1_order_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_order_v1_order_proto_rawDesc), len(file_order_v1_order_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   38,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

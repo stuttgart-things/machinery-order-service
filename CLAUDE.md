@@ -118,7 +118,10 @@ API (`apiRunnable`, every replica).
   `spec.usage`; both text/template over `DataFor`) + `Runtime` part. The controller's
   `refreshUsage` writes `status.usage` while Ready (nil once Deleted);
   served at `GET /api/v1/orders/{id}/usage`, gRPC `Order.usage`, UI "How to
-  use", and in the Ready message.
+  use", and in the Ready message. `Parts` keeps the parts apart
+  (`status.usage.parts`; `text` stays their `Join`); the UI renders them
+  with goldmark (`internal/web/markdown.go`: no `WithUnsafe`, raw HTML as
+  text), the runtime part only outside the order page.
 - `internal/ghauth` - GitHub App installation token or static token.
 
 ## Deployment and CI

@@ -317,6 +317,20 @@ message Usage {
   // error is why the cluster's usage template failed; text then holds only
   // the runtime part.
   string error = 3;
+  // parts are the parts text is joined from, in that order: the
+  // template's, the cluster's, the runtime part.
+  repeated UsagePart parts = 4;
+}
+
+// UsagePart is one part of an order's usage text.
+message UsagePart {
+  // kind is template (ClaimTemplate spec.usage), cluster (ManagementCluster
+  // spec.usage) or runtime (the XR and its live status).
+  string kind = 1;
+  // title is a plain-text heading, e.g. "Access to machinery-labul".
+  string title = 2;
+  // text is Markdown.
+  string text = 3;
 }
 
 message Teardown {

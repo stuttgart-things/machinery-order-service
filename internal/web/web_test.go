@@ -546,13 +546,61 @@ func TestDetailShowsUsage(t *testing.T) {
 	o.Status.Usage = &v1alpha1.UsageStatus{Text: "Log in: `kubectl oidc-login` <script>", Error: "bad template"}
 	h, _ := handler(t, nil, o)
 	code, body := get(t, h, "/orders/ui/orders/ord-u", nil)
+	// written before status.usage.parts: the text, as Markdown
 	if code != 200 || !strings.Contains(body, "<h2>How to use</h2>") ||
-		!strings.Contains(body, `<pre class="usage">Log in: `+"`kubectl oidc-login`"+` &lt;script&gt;</pre>`) ||
-		!strings.Contains(body, "could not be rendered: bad template") {
+		!strings.Contains(body, `<div class="card usage"><p>Log in: <code>kubectl oidc-login</code> &lt;script&gt;</p>`) ||
+		!strings.Contains(body, "could not be rendered in full: bad template") {
 		t.Errorf("%d\n%s", code, body)
 	}
 	if _, body := get(t, h, "/orders/ui/orders/ord-u/body", nil); !strings.Contains(body, "How to use") {
 		t.Error("the live-updated body has no usage")
+	}
+}
+
+// The parts: the template part first and open, the cluster part folded,
+// the runtime part left to the order card; links leave in a new tab, raw
+// HTML and javascript: links do not get through.
+func TestDetailShowsUsageParts(t *testing.T) {
+	o := order("ord-u", "user:default/alice", v1alpha1.PhaseReady)
+	o.Status.Usage = &v1alpha1.UsageStatus{Text: "joined", Parts: []v1alpha1.UsagePart{
+		{Kind: "template", Title: "MinioBucket dev-mcfly", Text: "Keys: ask **group** <owner> [evil](javascript:alert(1))"},
+		{Kind: "cluster", Title: "Access to machinery-labul", Text: "- [Headlamp](https://headlamp.example.com)"},
+		{Kind: "runtime", Title: "Status", Text: "RUNTIME-PART"},
+	}}
+	h, _ := handler(t, nil, o)
+	_, body := get(t, h, "/orders/ui/orders/ord-u/body", nil)
+	tmpl := strings.Index(body, `data-kind="template"><h3>MinioBucket dev-mcfly</h3>`)
+	cl := strings.Index(body, `<details class="card usage" data-kind="cluster" id="usage-cluster"><summary><h3>Access to machinery-labul</h3></summary>`)
+	if tmpl < 0 || cl < 0 || tmpl > cl {
+		t.Errorf("template part not first, or cluster part not folded:\n%s", body)
+	}
+	for _, want := range []string{
+		"<strong>group</strong> &lt;owner&gt;",
+		`<a href="https://headlamp.example.com" target="_blank" rel="noopener noreferrer">Headlamp</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q:\n%s", want, body)
+		}
+	}
+	for _, not := range []string{"RUNTIME-PART", "joined", "javascript:", "<owner>"} {
+		if strings.Contains(body, not) {
+			t.Errorf("%q in the body:\n%s", not, body)
+		}
+	}
+
+	// no template part (an order from before claim-machinery-api v0.50.0):
+	// the cluster part is open
+	o.Status.Usage.Parts = o.Status.Usage.Parts[1:]
+	h, _ = handler(t, nil, o)
+	if _, body := get(t, h, "/orders/ui/orders/ord-u/body", nil); !strings.Contains(body, `id="usage-cluster" open>`) {
+		t.Errorf("cluster part folded without a template part:\n%s", body)
+	}
+
+	// only the runtime part: nothing the card does not show already
+	o.Status.Usage.Parts = o.Status.Usage.Parts[1:]
+	h, _ = handler(t, nil, o)
+	if _, body := get(t, h, "/orders/ui/orders/ord-u/body", nil); strings.Contains(body, "How to use") {
+		t.Errorf("an empty How to use:\n%s", body)
 	}
 }
 
