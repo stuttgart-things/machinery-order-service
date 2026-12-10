@@ -62,10 +62,11 @@ func DataFor(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) Data {
 	if owner == "" {
 		owner = o.Status.Owner
 	}
+	ownerKind, ownerName := RefParts(owner)
 	return Data{
 		"order": map[string]any{
 			"id": o.Name, "template": o.Spec.Template, "requestedBy": o.Spec.RequestedBy,
-			"owner": owner, "readySince": readySince(o),
+			"owner": owner, "ownerKind": ownerKind, "ownerName": ownerName, "readySince": readySince(o),
 		},
 		"params":  params,
 		"xr":      xr,
@@ -249,4 +250,19 @@ func (l *limited) Write(p []byte) (int, error) {
 		return 0, fmt.Errorf("usage text longer than %d bytes", MaxText)
 	}
 	return l.w.Write(p)
+}
+
+// RefParts splits a Backstage entity ref ([kind:][namespace/]name, e.g.
+// user:default/mcfly) into its lower-case kind and its name, for templates
+// that build a path from the owner (a Vault entry users/<name>/..., #82):
+// text/template has no string functions. No kind gives "".
+func RefParts(ref string) (kind, name string) {
+	ref = strings.TrimSpace(ref)
+	if i := strings.Index(ref, ":"); i >= 0 {
+		kind, ref = strings.ToLower(ref[:i]), ref[i+1:]
+	}
+	if i := strings.LastIndex(ref, "/"); i >= 0 {
+		ref = ref[i+1:]
+	}
+	return kind, ref
 }
