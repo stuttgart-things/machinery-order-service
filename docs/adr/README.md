@@ -9,3 +9,4 @@ One decision per file, numbered. A changed decision is a new ADR; the old one ge
 | [0003](0003-teardown.md) | Teardown is a transition of the order, delivered as a delete-claim pull request | accepted |
 | [0004](0004-recover-adopt.md) | Recover lost Orders from git and adopt hand-written XRs, on request | accepted |
 | [0005](0005-placement.md) | The service places orders that name no management cluster | accepted |
+| [0006](0006-product-contract.md) | Every orderable product states its contract | proposed |
