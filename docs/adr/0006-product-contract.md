@@ -148,3 +148,41 @@ service UI) before ordering; the order page as a "Contract" card next to
   cluster offered by the service?
 - Group rights depend on Backstage groups reaching the ZITADEL token
   (stuttgart-things/crossplane-configurations#593).
+- **Cost.** Should the contract carry a `cost` field (a price per size
+  tier, or "centrally funded")? FinOps practice says: show costs first
+  (showback) for a few months, charge them (chargeback) only once the
+  numbers are undisputed, and base both on owner labels set by the
+  template. The `owner` parameter already provides that label; a first
+  step could show the cost per owner in the usage text or Backstage.
+
+## Prior art
+
+Little has been published on contracts behind self-service ordering in
+internal developer platforms; most reports stop at provisioning. Related
+work this draft borrows from:
+
+- **Kratix Promises** (Syntasso): a Promise is the API contract between the
+  platform and its users, bundling validation, policy and day-2 lifecycle
+  in one object, as template plus XR do here.
+  <https://github.com/syntasso/kratix>
+- **Open Service Broker API** (Cloud Foundry, Kubernetes Service Catalog):
+  each service offers **plans** with metadata such as cost, a `free` flag
+  and `maintenance_info`; the model for the stages and size tiers here.
+  <https://github.com/openservicebrokerapi/servicebroker>
+- **Open Data Contract Standard** (Linux Foundation, Bitol): data
+  contracts with dedicated SLA and pricing sections; a vocabulary to borrow
+  for `spec.contract`.
+  <https://bitol-io.github.io/open-data-contract-standard/latest/standard>
+- **CNCF Platforms white paper and Platform Engineering Maturity Model**:
+  platform as a product, offering tiers, funding models (cost centre,
+  product budget, profit centre).
+  <https://tag-app-delivery.cncf.io/whitepapers/platform-eng-maturity-model/>
+- **Internal SLOs**: Scout24 on SLIs/SLOs for an internal compute platform
+  (they found no outside guidance for it),
+  <https://medium.com/scout24-engineering/adopting-slis-and-slos-for-internal-cloud-platform-46f613515b13>;
+  Google SRE workbook case studies, <https://sre.google/workbook/slo-engineering-case-studies/>.
+- **FinOps showback before chargeback**, owner labels as the basis:
+  <https://finopsschool.com/blog/chargeback/>
+- ITIL service catalogue and service level management, and Team
+  Topologies' "X-as-a-Service" interaction mode, as the older framing of
+  "orderable, with a stated service level".
