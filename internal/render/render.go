@@ -270,6 +270,9 @@ type Template struct {
 	// Identity are the parameters claim-machinery-api binds to the login
 	// when order auth is on (parameter → user or owner).
 	Identity map[string]string
+	// Usage is spec.usage, how to use what the template renders
+	// (claim-machinery-api#198); "" when it has none.
+	Usage string
 }
 
 // Template reads a ClaimTemplate (GET /api/v1/claim-templates/{name}).
@@ -308,6 +311,7 @@ func (c *Client) Template(ctx context.Context, name, callerToken string) (*Templ
 		Spec struct {
 			Type       string  `json:"type"`
 			XR         *XRType `json:"xr"`
+			Usage      string  `json:"usage"`
 			Parameters []struct {
 				Name     string `json:"name"`
 				Default  any    `json:"default"`
@@ -322,7 +326,7 @@ func (c *Client) Template(ctx context.Context, name, callerToken string) (*Templ
 	if err != nil {
 		return nil, fmt.Errorf("claim-machinery-api: template %s: %w", name, err)
 	}
-	out := &Template{Name: t.Metadata.Name, Type: t.Spec.Type, XR: xr, Defaults: map[string]any{}, Identity: map[string]string{}}
+	out := &Template{Name: t.Metadata.Name, Type: t.Spec.Type, XR: xr, Usage: t.Spec.Usage, Defaults: map[string]any{}, Identity: map[string]string{}}
 	for _, p := range t.Spec.Parameters {
 		if p.Default != nil {
 			out.Defaults[p.Name] = p.Default

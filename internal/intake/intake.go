@@ -257,6 +257,12 @@ func Render(ctx context.Context, r Renderer, o *v1alpha1.Order, mc *v1alpha1.Man
 		return nil, err
 	}
 	rd := &v1alpha1.Rendered{Parameters: raw, RenderedAt: metav1.NewTime(time.Now().UTC().Truncate(time.Second))}
+	// The template part of the usage text (#72), kept with the render so
+	// the controller needs no token for it later. Not worth failing the
+	// order over: without it the text has the cluster and runtime parts.
+	if t, err := template(); err == nil {
+		rd.Usage = t.Usage
+	}
 	for _, f := range files {
 		rd.Files = append(rd.Files, v1alpha1.RenderedFile{Path: f.Path, Content: f.Content()})
 	}

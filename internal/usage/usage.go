@@ -3,17 +3,18 @@
 // apart. It is put together from
 //
 //   - the template part: the ClaimTemplate's spec.usage
-//     (claim-machinery-api#198; not there yet, so not rendered yet),
+//     (claim-machinery-api#198), kept in the order's rendered.usage,
 //   - the cluster part: the ManagementCluster's spec.usage,
 //   - the runtime part: the order's XR and live status, written here.
 //
-// The cluster part is a Go text/template over Data. It never holds secrets,
+// The template and cluster parts are Go text/templates over Data. It never holds secrets,
 // only where to get them; the live status machinery reports holds none.
 package usage
 
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -69,18 +70,31 @@ func DataFor(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) Data {
 	}
 }
 
-// Render is the usage text of order o on cluster mc (nil: unknown). err is
-// about the cluster's template only: the text then has the runtime part.
+// Render is the usage text of order o on cluster mc (nil: unknown): the
+// template part, the cluster part, the runtime part. err is about the
+// template and cluster parts only: a part that fails is left out, the
+// others stay.
 func Render(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) (text string, err error) {
 	var parts []string
-	if mc != nil && strings.TrimSpace(mc.Spec.Usage) != "" {
-		part, terr := Execute(mc.Spec.Usage, DataFor(o, mc))
+	var errs []error
+	add := func(tmpl, what string) {
+		if strings.TrimSpace(tmpl) == "" {
+			return
+		}
+		part, terr := Execute(tmpl, DataFor(o, mc))
 		if terr != nil {
-			err = fmt.Errorf("spec.usage of ManagementCluster %s: %w", mc.Name, terr)
+			errs = append(errs, fmt.Errorf("%s: %w", what, terr))
 		} else if part != "" {
 			parts = append(parts, part)
 		}
 	}
+	if rd := o.EffectiveRendered(); rd != nil {
+		add(rd.Usage, "spec.usage of ClaimTemplate "+o.Spec.Template)
+	}
+	if mc != nil {
+		add(mc.Spec.Usage, "spec.usage of ManagementCluster "+mc.Name)
+	}
+	err = errors.Join(errs...)
 	parts = append(parts, Runtime(o, mc))
 	text = strings.Join(parts, "\n\n")
 	if len(text) > MaxText {

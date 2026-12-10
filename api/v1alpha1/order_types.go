@@ -369,6 +369,12 @@ type Rendered struct {
 	Files []RenderedFile `json:"files"`
 	// RenderedAt is when it was rendered.
 	RenderedAt metav1.Time `json:"renderedAt"`
+	// Usage is the ClaimTemplate's spec.usage when it was rendered
+	// (claim-machinery-api#198): the template part of status.usage, a Go
+	// text/template like the ManagementCluster's spec.usage.
+	// +optional
+	// +kubebuilder:validation:MaxLength=16384
+	Usage string `json:"usage,omitempty"`
 }
 
 // Scopes of an XR (ObjectRef.Scope).

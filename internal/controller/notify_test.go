@@ -118,6 +118,7 @@ func waitSent(t *testing.T, e *env, name string, n int) []sentMessage {
 // runtime part), the Ready message too; once the XR is gone, the text goes.
 func TestUsageWhileReady(t *testing.T) {
 	e := start(t)
+	e.renderer.Usage = "Template part for {{ .params.name }}."
 	e.cluster(t, false)
 	mc := &v1alpha1.ManagementCluster{}
 	if err := e.c.Get(context.Background(), client.ObjectKey{Name: "machinery"}, mc); err != nil {
@@ -137,7 +138,7 @@ func TestUsageWhileReady(t *testing.T) {
 		return o.Status.Phase == v1alpha1.PhaseReady && o.Status.Usage != nil
 	})
 	u := o.Status.Usage
-	if u.Error != "" || !strings.HasPrefix(u.Text, "Log in with `kubectl oidc-login`; VM **use** answers on 10.31.103.5.\n\n**NativeVsphereVM `use-vm`**") ||
+	if u.Error != "" || !strings.HasPrefix(u.Text, "Template part for use.\n\nLog in with `kubectl oidc-login`; VM **use** answers on 10.31.103.5.\n\n**NativeVsphereVM `use-vm`**") ||
 		!strings.Contains(u.Text, "- cpu: `4`") {
 		t.Fatalf("usage %+v", u)
 	}
