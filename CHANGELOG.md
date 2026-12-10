@@ -1,3 +1,10 @@
+# [0.25.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.24.0...v0.25.0) (2026-12-10)
+
+
+### Features
+
+* **inbox:** order messages per user and group, Mine / Group / All ([#73](https://github.com/stuttgart-things/machinery-order-service/issues/73)) ([#76](https://github.com/stuttgart-things/machinery-order-service/issues/76)) ([5f19e2a](https://github.com/stuttgart-things/machinery-order-service/commit/5f19e2a494b4b719269ba3088a90b91473022f41)), closes [#72](https://github.com/stuttgart-things/machinery-order-service/issues/72)
+
 # [0.24.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.23.0...v0.24.0) (2026-12-09)
 
 
