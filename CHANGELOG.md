@@ -1,3 +1,10 @@
+# [0.26.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.25.0...v0.26.0) (2026-12-10)
+
+
+### Features
+
+* **usage:** template part from ClaimTemplate spec.usage ([#72](https://github.com/stuttgart-things/machinery-order-service/issues/72)) ([#77](https://github.com/stuttgart-things/machinery-order-service/issues/77)) ([3f8502f](https://github.com/stuttgart-things/machinery-order-service/commit/3f8502fa9ab2b7d4a26234dce3648e277319613b)), closes [claim-machinery-api#198](https://github.com/claim-machinery-api/issues/198)
+
 # [0.25.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.24.0...v0.25.0) (2026-12-10)
 
 
