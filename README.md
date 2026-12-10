@@ -460,7 +460,7 @@ spec:
 
 | Key | What |
 |---|---|
-| `.order` | `id`, `template`, `requestedBy`, `owner`, `readySince` |
+| `.order` | `id`, `template`, `requestedBy`, `owner`, `ownerKind`, `ownerName` (the owner ref split, e.g. `user` and `mcfly` from `user:default/mcfly`; text/template has no string functions), `readySince` |
 | `.params` | the rendered parameters |
 | `.xr` | `apiVersion`, `kind`, `name`, `namespace` |
 | `.live` | `found`, `ready`, `statusMessage`, `address`, `info.<field>` |

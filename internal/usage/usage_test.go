@@ -184,3 +184,21 @@ func TestPartsAudience(t *testing.T) {
 		t.Fatalf("%v %+v", err, parts[0])
 	}
 }
+
+func TestRefParts(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"user:default/mcfly": {"user", "mcfly"},
+		"Group:default/mos":  {"group", "mos"},
+		"user:mcfly":         {"user", "mcfly"},
+		"mcfly":              {"", "mcfly"},
+		"":                   {"", ""},
+	} {
+		if k, n := RefParts(in); k != want[0] || n != want[1] {
+			t.Errorf("RefParts(%q) = %q, %q, want %q, %q", in, k, n, want[0], want[1])
+		}
+	}
+	text, err := Execute("{{ .order.ownerKind }}s/{{ .order.ownerName }}", DataFor(order(), nil))
+	if err != nil || text != "groups/mos" {
+		t.Fatalf("%v %q", err, text)
+	}
+}
