@@ -1,3 +1,10 @@
+# [0.27.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.26.0...v0.27.0) (2026-12-10)
+
+
+### Features
+
+* **usage:** parts in status.usage, rendered as Markdown in the UI ([#72](https://github.com/stuttgart-things/machinery-order-service/issues/72)) ([#79](https://github.com/stuttgart-things/machinery-order-service/issues/79)) ([4fa09d5](https://github.com/stuttgart-things/machinery-order-service/commit/4fa09d50cea30c0b36da413d4cf3be7126b1d5ae))
+
 # [0.26.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.25.0...v0.26.0) (2026-12-10)
 
 
