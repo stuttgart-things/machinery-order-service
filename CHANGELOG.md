@@ -1,3 +1,10 @@
+# [0.29.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.28.0...v0.29.0) (2026-12-10)
+
+
+### Features
+
+* **usage:** .order.ownerKind and .order.ownerName for templates ([#82](https://github.com/stuttgart-things/machinery-order-service/issues/82)) ([#86](https://github.com/stuttgart-things/machinery-order-service/issues/86)) ([e50da47](https://github.com/stuttgart-things/machinery-order-service/commit/e50da47ca78c0996a0ed3e8cf22d04e7d2aa5cac)), closes [crossplane-configurations#596](https://github.com/crossplane-configurations/issues/596)
+
 # [0.28.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.27.0...v0.28.0) (2026-12-10)
 
 
