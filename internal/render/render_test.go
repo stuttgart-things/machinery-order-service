@@ -60,7 +60,7 @@ func TestRender(t *testing.T) {
 
 func TestTemplate(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"metadata":{"name":"native-vm"},"spec":{"type":"xr-native-vm","parameters":[
+		_, _ = w.Write([]byte(`{"metadata":{"name":"native-vm"},"spec":{"type":"xr-native-vm","usage":"ssh {{ .params.name }}","parameters":[
 			{"name":"size","default":"medium"},
 			{"name":"requested_by","identity":"user"},
 			{"name":"owner","identity":"owner"}]}}`))
@@ -71,7 +71,7 @@ func TestTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tmpl.Type != "xr-native-vm" || tmpl.Defaults["size"] != "medium" || tmpl.Identity["requested_by"] != "user" || tmpl.Identity["owner"] != "owner" || len(tmpl.Identity) != 2 {
+	if tmpl.Type != "xr-native-vm" || tmpl.Defaults["size"] != "medium" || tmpl.Identity["requested_by"] != "user" || tmpl.Identity["owner"] != "owner" || len(tmpl.Identity) != 2 || tmpl.Usage != "ssh {{ .params.name }}" {
 		t.Errorf("template %+v", tmpl)
 	}
 }

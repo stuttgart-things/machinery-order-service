@@ -309,3 +309,20 @@ func TestRenderTemplateRefused(t *testing.T) {
 		t.Errorf("%d renders after a refused template read", renders)
 	}
 }
+
+// The template's spec.usage is kept with the render (#72), read with the
+// same token and only once.
+func TestRenderKeepsTemplateUsage(t *testing.T) {
+	f := &rendertest.Fake{Usage: "kubectl -n {{ .params.name }} get pods"}
+	mc := cluster()
+	rd, err := intake.Render(context.Background(), f, order(t, map[string]any{"name": "foo"}), mc, "caller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rd.Usage != f.Usage {
+		t.Errorf("usage %q", rd.Usage)
+	}
+	if len(f.TemplateTokens) != 1 || f.TemplateTokens[0] != "caller" {
+		t.Errorf("template read with %v, want once with the caller's token", f.TemplateTokens)
+	}
+}

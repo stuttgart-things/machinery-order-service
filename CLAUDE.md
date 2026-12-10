@@ -112,9 +112,10 @@ API (`apiRunnable`, every replica).
   (`Messages` views mine/group/all, `MarkRead`, `Unread`), REST
   `/api/v1/messages`, gRPC `ListMessages`/`MarkMessageRead`, UI
   `internal/web/inbox.go` (`ui/inbox`).
-- `internal/usage` - usage text (#72 b): `Render` = cluster part
-  (ManagementCluster `spec.usage`, text/template over `DataFor`) + `Runtime`
-  part; template part waits for claim-machinery-api#198. The controller's
+- `internal/usage` - usage text (#72 b): `Render` = template part
+  (ClaimTemplate `spec.usage`, claim-machinery-api#198, kept in
+  `rendered.usage` by `intake.Render`) + cluster part (ManagementCluster
+  `spec.usage`; both text/template over `DataFor`) + `Runtime` part. The controller's
   `refreshUsage` writes `status.usage` while Ready (nil once Deleted);
   served at `GET /api/v1/orders/{id}/usage`, gRPC `Order.usage`, UI "How to
   use", and in the Ready message.

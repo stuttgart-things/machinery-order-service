@@ -441,12 +441,15 @@ built, one Markdown text for every client (UI "How to use", REST
 text alone, gRPC `Order.usage`, the Ready message). It is put together from
 
 1. the **template part**: the ClaimTemplate's `spec.usage`
-   (claim-machinery-api#198; added once that is there),
+   (claim-machinery-api#198), read when the order is rendered and kept in
+   `rendered.usage`, so a later change of the template does not change
+   an existing order's text (orders rendered before have none; recovered
+   and adopted orders neither),
 2. the **cluster part**: the ManagementCluster's `spec.usage`,
 3. the **runtime part**, which every order has: XR, cluster, Ready since,
    address and machinery's info fields.
 
-The cluster part is a Go `text/template`; a missing key is empty:
+Both are Go `text/template`s over the same keys; a missing key is empty:
 
 ```yaml
 spec:
@@ -466,7 +469,8 @@ spec:
 Usage texts name where to get a secret (Secret name, how to fetch it),
 never the secret. The text is rendered again when its input changes
 (`renderedAt` moves only then) and dropped once the XR is gone. A broken
-cluster template leaves the runtime part and `status.usage.error`.
+template or cluster part is left out; the rest stays and
+`status.usage.error` says which.
 
 ## Auto-merge
 

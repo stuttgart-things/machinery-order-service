@@ -25,6 +25,8 @@ type Fake struct {
 	Params []map[string]any
 	// XR is the template's spec.xr; nil declares none.
 	XR *render.XRType
+	// Usage is every template's spec.usage.
+	Usage string
 	// TemplateTokens are the caller tokens seen by Template, in order.
 	TemplateTokens []string
 	// others are templates besides the VM, see AddTemplate.
@@ -57,13 +59,13 @@ func (f *Fake) Template(_ context.Context, name, token string) (*render.Template
 	xr := f.XR
 	if o, ok := f.others[name]; ok {
 		if o.render != nil {
-			return &render.Template{Name: name, Type: name, XR: o.xr, Identity: f.Identity}, nil
+			return &render.Template{Name: name, Type: name, XR: o.xr, Identity: f.Identity, Usage: f.Usage}, nil
 		}
 		xr = o.xr
 	}
 	return &render.Template{Name: name, Type: "xr-native-vm", XR: xr, Defaults: map[string]any{
 		"templateName": "labda-vsphere", "use_case": "baseos", "size": "medium",
-	}, Identity: f.Identity}, nil
+	}, Identity: f.Identity, Usage: f.Usage}, nil
 }
 
 // Render renders a VM order from params.

@@ -84,3 +84,26 @@ func TestRenderLimit(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// The template part (claim-machinery-api#198) comes first; a broken part
+// is left out with an error, the others stay.
+func TestRenderTemplatePart(t *testing.T) {
+	o := order()
+	o.Spec.Rendered.Usage = "Namespace {{ .params.name }} by {{ .order.requestedBy }}"
+	text, err := Render(o, cluster("Login via kubelogin on {{ .cluster.name }}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(text, "Namespace mos-martin by user:default/martin\n\nLogin via kubelogin on machinery-hv\n\n**ManagedNamespace") {
+		t.Fatalf("got\n%s", text)
+	}
+
+	o.Spec.Rendered.Usage = "{{ .params.name "
+	text, err = Render(o, cluster("Login via kubelogin"))
+	if err == nil || !strings.Contains(err.Error(), "ClaimTemplate xr-namespace") {
+		t.Fatalf("err %v", err)
+	}
+	if !strings.HasPrefix(text, "Login via kubelogin\n\n**ManagedNamespace") {
+		t.Fatalf("got\n%s", text)
+	}
+}
