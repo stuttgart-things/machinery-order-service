@@ -1,3 +1,10 @@
+# [0.28.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.27.0...v0.28.0) (2026-12-10)
+
+
+### Features
+
+* **usage:** user-facing and platform-facing usage parts, filtered by role ([#81](https://github.com/stuttgart-things/machinery-order-service/issues/81)) ([#83](https://github.com/stuttgart-things/machinery-order-service/issues/83)) ([6121c2d](https://github.com/stuttgart-things/machinery-order-service/commit/6121c2de1b34cb265f63e6140d0c8e09b2257a61)), closes [claim-machinery-api#200](https://github.com/claim-machinery-api/issues/200)
+
 # [0.27.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.26.0...v0.27.0) (2026-12-10)
 
 
