@@ -566,9 +566,14 @@ func TestDetailShowsUsageParts(t *testing.T) {
 		{Kind: "template", Title: "MinioBucket dev-mcfly", Text: "Keys: ask **group** <owner> [evil](javascript:alert(1))"},
 		{Kind: "cluster", Title: "Access to machinery-labul", Text: "- [Headlamp](https://headlamp.example.com)"},
 		{Kind: "runtime", Title: "Status", Text: "RUNTIME-PART"},
+		{Kind: "cluster", Audience: "platform", Title: "ManagementCluster machinery-labul", Text: "Headlamp **here**"},
 	}}
 	h, _ := handler(t, nil, o)
 	_, body := get(t, h, "/orders/ui/orders/ord-u/body", nil)
+	// #81: platform parts folded at the end (auth off: everyone sees them)
+	if pl := strings.Index(body, `<details class="card usage" data-kind="platform" id="usage-platform"><summary><h3>Platform details</h3></summary><h4>ManagementCluster machinery-labul</h4><p>Headlamp <strong>here</strong></p>`); pl < 0 || pl < strings.Index(body, `id="usage-cluster"`) {
+		t.Errorf("platform details missing or not last:\n%s", body)
+	}
 	tmpl := strings.Index(body, `data-kind="template"><h3>MinioBucket dev-mcfly</h3>`)
 	cl := strings.Index(body, `<details class="card usage" data-kind="cluster" id="usage-cluster"><summary><h3>Access to machinery-labul</h3></summary>`)
 	if tmpl < 0 || cl < 0 || tmpl > cl {
@@ -590,7 +595,7 @@ func TestDetailShowsUsageParts(t *testing.T) {
 
 	// no template part (an order from before claim-machinery-api v0.50.0):
 	// the cluster part is open
-	o.Status.Usage.Parts = o.Status.Usage.Parts[1:]
+	o.Status.Usage.Parts = o.Status.Usage.Parts[1:3]
 	h, _ = handler(t, nil, o)
 	if _, body := get(t, h, "/orders/ui/orders/ord-u/body", nil); !strings.Contains(body, `id="usage-cluster" open>`) {
 		t.Errorf("cluster part folded without a template part:\n%s", body)

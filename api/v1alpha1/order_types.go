@@ -375,6 +375,12 @@ type Rendered struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=16384
 	Usage string `json:"usage,omitempty"`
+	// PlatformUsage is the ClaimTemplate's spec.platformUsage when it was
+	// rendered (claim-machinery-api#200): the platform-facing template
+	// part (#81).
+	// +optional
+	// +kubebuilder:validation:MaxLength=16384
+	PlatformUsage string `json:"platformUsage,omitempty"`
 }
 
 // Scopes of an XR (ObjectRef.Scope).
@@ -436,7 +442,8 @@ type FluxStatus struct {
 
 // UsageStatus is the rendered usage text of an order.
 type UsageStatus struct {
-	// Text is Markdown. It never holds secrets, only where to get them.
+	// Text is Markdown, the user-facing parts joined (#81). It never holds
+	// secrets, only where to get them.
 	Text string `json:"text"`
 	// RenderedAt is when Text last changed.
 	RenderedAt metav1.Time `json:"renderedAt"`
@@ -444,9 +451,11 @@ type UsageStatus struct {
 	// Text then holds only the runtime part.
 	// +optional
 	Error string `json:"error,omitempty"`
-	// Parts are the parts Text is joined from, in that order: the
-	// template's, the cluster's, the runtime part. Text stays the one
-	// text for clients that do not show them apart.
+	// Parts are the parts, in that order: the template's, the cluster's,
+	// the runtime part, each user-facing or platform-facing (Audience).
+	// Text is the user-facing ones joined, the one text for clients that
+	// do not show them apart. The API gives platform parts only to admins
+	// and the USAGE_PLATFORM_ROLES (#81).
 	// +optional
 	// +listType=atomic
 	Parts []UsagePart `json:"parts,omitempty"`
@@ -459,6 +468,11 @@ type UsagePart struct {
 	// (runtime: the XR and its live status).
 	// +kubebuilder:validation:Enum=template;cluster;runtime
 	Kind string `json:"kind"`
+	// Audience is who the part is for: user (whoever consumes what the
+	// order built; also when empty) or platform (#81).
+	// +optional
+	// +kubebuilder:validation:Enum=user;platform
+	Audience string `json:"audience,omitempty"`
 	// Title is a plain-text heading, e.g. "Access to machinery-labul".
 	// +optional
 	Title string `json:"title,omitempty"`

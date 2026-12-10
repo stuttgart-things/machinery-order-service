@@ -1852,8 +1852,8 @@ type Usage struct {
 	// error is why the cluster's usage template failed; text then holds only
 	// the runtime part.
 	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
-	// parts are the parts text is joined from, in that order: the
-	// template's, the cluster's, the runtime part.
+	// parts are the parts, in that order: the template's, the cluster's,
+	// the runtime part; text is the user parts joined.
 	Parts         []*UsagePart `protobuf:"bytes,4,rep,name=parts,proto3" json:"parts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1926,7 +1926,11 @@ type UsagePart struct {
 	// title is a plain-text heading, e.g. "Access to machinery-labul".
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// text is Markdown.
-	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// audience is user (whoever consumes what the order built; also when
+	// empty) or platform. Platform parts go only to admins and the
+	// USAGE_PLATFORM_ROLES (#81).
+	Audience      string `protobuf:"bytes,4,opt,name=audience,proto3" json:"audience,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1978,6 +1982,13 @@ func (x *UsagePart) GetTitle() string {
 func (x *UsagePart) GetText() string {
 	if x != nil {
 		return x.Text
+	}
+	return ""
+}
+
+func (x *UsagePart) GetAudience() string {
+	if x != nil {
+		return x.Audience
 	}
 	return ""
 }
@@ -2709,11 +2720,12 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"\vrendered_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"renderedAt\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12)\n" +
-	"\x05parts\x18\x04 \x03(\v2\x13.order.v1.UsagePartR\x05parts\"I\n" +
+	"\x05parts\x18\x04 \x03(\v2\x13.order.v1.UsagePartR\x05parts\"e\n" +
 	"\tUsagePart\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"\xdb\x01\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1a\n" +
+	"\baudience\x18\x04 \x01(\tR\baudience\"\xdb\x01\n" +
 	"\bTeardown\x12\x18\n" +
 	"\aattempt\x18\x01 \x01(\x05R\aattempt\x12!\n" +
 	"\frequested_by\x18\x02 \x01(\tR\vrequestedBy\x12\x16\n" +

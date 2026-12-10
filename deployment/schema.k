@@ -77,6 +77,9 @@ schema MachineryOrderService:
     authOrderRoles: str = ""
     authAdminRoles: str = ""
     authRoleGroups: str = ""
+    # Roles that see the platform-facing usage parts besides the admins
+    # (USAGE_PLATFORM_ROLES, comma list; #81).
+    usagePlatformRoles: str = ""
     authTrustForwardedUser: bool = False
 
     # GitHub App (the bot identity): ids here, the private key from a Secret

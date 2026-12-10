@@ -99,11 +99,15 @@ func (newTabLinks) Transform(doc *ast.Document, _ text.Reader, _ parser.Context)
 // first and open, the cluster part folded unless there is no template part
 // (an order from before claim-machinery-api v0.50.0 or a template without
 // spec.usage: the box would be nearly empty), the runtime part left out
-// (the order card above shows the XR, its live status and info already).
+// (the order card above shows the XR, its live status and info already),
+// the platform parts (#81) folded at the end.
 // Text is the fallback for a status written before the parts existed.
 type usageView struct {
-	Template    []usage.Part
-	Cluster     []usage.Part
+	Template []usage.Part
+	Cluster  []usage.Part
+	// Platform are the platform-facing parts (#81), folded below the
+	// others; only callers who see them have them (api.ForAudience).
+	Platform    []usage.Part
 	ClusterOpen bool
 	Text        string
 	Error       string
@@ -119,7 +123,11 @@ func viewUsage(u *v1alpha1.UsageStatus) *usageView {
 		return v
 	}
 	for _, p := range u.Parts {
-		part := usage.Part{Kind: p.Kind, Title: p.Title, Text: p.Text}
+		part := usage.Part{Kind: p.Kind, Audience: p.Audience, Title: p.Title, Text: p.Text}
+		if usage.Platform(p.Audience) {
+			v.Platform = append(v.Platform, part)
+			continue
+		}
 		switch p.Kind {
 		case usage.KindTemplate:
 			v.Template = append(v.Template, part)

@@ -146,7 +146,7 @@ func (r *OrderReconciler) refreshUsage(ctx context.Context, o *v1alpha1.Order) {
 	text := usage.Join(ps)
 	parts := make([]v1alpha1.UsagePart, len(ps))
 	for i, p := range ps {
-		parts[i] = v1alpha1.UsagePart{Kind: p.Kind, Title: p.Title, Text: p.Text}
+		parts[i] = v1alpha1.UsagePart{Kind: p.Kind, Audience: p.Audience, Title: p.Title, Text: p.Text}
 	}
 	// An order rendered before status.usage.parts existed gets them on its
 	// next reconcile; RenderedAt stays, the text did not change.

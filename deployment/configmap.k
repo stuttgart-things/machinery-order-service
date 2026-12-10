@@ -38,6 +38,8 @@ _env = {
         AUTH_ADMIN_ROLES: config.authAdminRoles
     if config.authRoleGroups:
         AUTH_ROLE_GROUPS: config.authRoleGroups
+    if config.usagePlatformRoles:
+        USAGE_PLATFORM_ROLES: config.usagePlatformRoles
     if config.authTrustForwardedUser:
         AUTH_TRUST_FORWARDED_USER: "true"
     if config.githubAppId:

@@ -464,7 +464,7 @@ spec:
 | `.params` | the rendered parameters |
 | `.xr` | `apiVersion`, `kind`, `name`, `namespace` |
 | `.live` | `found`, `ready`, `statusMessage`, `address`, `info.<field>` |
-| `.cluster` | `name`, `lab` |
+| `.cluster` | `name`, `lab`, `values.<key>` (the cluster's `spec.usageValues`) |
 
 Usage texts name where to get a secret (Secret name, how to fetch it),
 never the secret. The text is rendered again when its input changes
@@ -472,14 +472,44 @@ never the secret. The text is rendered again when its input changes
 template or cluster part is left out; the rest stays and
 `status.usage.error` says which.
 
-`status.usage.text` is the three parts joined; `status.usage.parts` (gRPC
-`Usage.parts`) has them apart, each with `kind` (`template`, `cluster`,
-`runtime`), a plain-text `title` and its Markdown `text`. The UI's order
+### User-facing and platform-facing (#81)
+
+Template and cluster each have two texts: `spec.usage` is **user-facing**,
+for whoever consumes what the order built (where it is, how to reach it, a
+working example), and `spec.platformUsage` is **platform-facing** (XR,
+Composition, ProviderConfig, Headlamp, kubelogin, debugging). Admins and
+the roles in `USAGE_PLATFORM_ROLES` (comma list, KCL
+`config.usagePlatformRoles`) get both; everyone else gets the user parts
+only: REST (order, list, watch, `/usage`), gRPC and the UI drop the
+platform parts and the rendered `platformUsage` for them. That is
+presentation, not access control: the Order resource holds every part, so
+neither text ever holds a secret.
+
+A cluster's `spec.usageValues` (key → value, e.g. `minioConsole`,
+`minioEndpoint`) are `.cluster.values` in both texts, so a ClaimTemplate
+can link what the cluster provides without naming a lab:
+
+```yaml
+# ManagementCluster
+spec:
+  usageValues:
+    minioConsole: https://artifacts-console.example.com
+# ClaimTemplate
+spec:
+  usage: |
+    [Open the bucket]({{ .cluster.values.minioConsole }}/browser/{{ .params.name }})
+```
+
+`status.usage.text` is the user parts joined; `status.usage.parts` (gRPC
+`Usage.parts`) has every part apart, each with `kind` (`template`,
+`cluster`, `runtime`), `audience` (`user`, `platform`; empty = user), a
+plain-text `title` and its Markdown `text`. The UI's order
 page renders them as Markdown (goldmark, raw HTML shown as text, links in
 a new tab): the template part first, the cluster part folded when there is
 a template part and open when there is none, the runtime part left out
-because the order card shows it. The inbox and the homerun2 message keep
-the joined text, runtime part included.
+because the order card shows it, the platform parts folded at the end
+("Platform details"). The inbox and the homerun2 message keep the joined
+user text, runtime part included.
 
 ## Auto-merge
 
