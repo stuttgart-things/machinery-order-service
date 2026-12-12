@@ -184,14 +184,20 @@ func Check(mc *v1alpha1.ManagementCluster, xr XR, now time.Time) string {
 }
 
 // checkEnvironment matches the XR's spec.environmentConfig against the
-// environment label of its Configuration. No label key for it: the
-// convention does not apply here (see Unverified).
+// environment label of its Configuration. No label key for a known
+// Configuration refuses too (stuttgart-things#4935): the XR would build with
+// the defaults. An unknown Configuration (hand-installed XRD, machinery not
+// watching Configurations) is no data, see Unverified.
 func checkEnvironment(cluster string, caps *v1alpha1.Capabilities, k v1alpha1.OfferedKind, env string) string {
-	if env == "" {
+	if env == "" || k.Configuration == "" || caps.Environments == nil {
 		return ""
 	}
 	key, values := environmentKey(caps, k)
-	if key == "" || slices.Contains(values, env) {
+	if key == "" {
+		return fmt.Sprintf("no EnvironmentConfig on %s carries an environment label for Configuration %s (<configuration>.%s%s), so spec.environmentConfig=%s would build with the defaults",
+			cluster, k.Configuration, k.Group, environmentKeySuffix, env)
+	}
+	if slices.Contains(values, env) {
 		return ""
 	}
 	return fmt.Sprintf("no EnvironmentConfig on %s has %s=%s (it has: %s); the XR would build with the defaults",
@@ -224,13 +230,12 @@ func environmentKey(caps *v1alpha1.Capabilities, k v1alpha1.OfferedKind) (string
 }
 
 // Unverified says why the XR's spec.environmentConfig could not be checked
-// on the cluster (stuttgart-things#4935), or "": no environmentConfig, no
-// or stale capabilities (nothing known, nothing to say), a kind Check
-// refuses anyway, or a label key to check it against. Not a refusal: the
-// Composition may select its EnvironmentConfig by a key that does not
-// follow <configuration>.<group>/environment, or need none. The controller
-// puts it into the pull request and the timeline, so the reviewer knows the
-// environment is theirs to check.
+// on the cluster, or "": the cluster has environment labels, but the XR's
+// kind has no known Configuration (an XRD installed by hand, or machinery
+// does not watch Configurations), so there is no label key to check it
+// against. No data never refuses; the controller puts the note into the
+// pull request and the timeline, so the reviewer checks the environment.
+// A known Configuration without a label key is Check's refusal.
 func Unverified(mc *v1alpha1.ManagementCluster, xr XR, now time.Time) string {
 	caps := mc.Status.Capabilities
 	if xr.Environment == "" || caps == nil || now.Sub(caps.ObservedAt.Time) > MaxAge || caps.Environments == nil {
@@ -241,18 +246,10 @@ func Unverified(mc *v1alpha1.ManagementCluster, xr XR, now time.Time) string {
 		return ""
 	}
 	for _, k := range caps.Kinds {
-		if k.Kind != xr.Kind || k.Group != group {
-			continue
+		if k.Kind == xr.Kind && k.Group == group && k.Configuration == "" {
+			return fmt.Sprintf("spec.environmentConfig=%s of %s not checked: the Configuration of %s.%s on %s is unknown, so is its environment label; check that the environment exists, or the XR builds with the defaults",
+				xr.Environment, xr.Kind, xr.Kind, group, mc.Name)
 		}
-		if key, _ := environmentKey(caps, k); key != "" {
-			return ""
-		}
-		of := "its Configuration is unknown"
-		if k.Configuration != "" {
-			of = "none matches Configuration " + k.Configuration
-		}
-		return fmt.Sprintf("spec.environmentConfig=%s of %s not checked: no EnvironmentConfig on %s carries a <configuration>.%s%s label (%s); check that the environment exists, or the XR may build with the defaults",
-			xr.Environment, xr.Kind, mc.Name, k.Group, environmentKeySuffix, of)
 	}
 	return ""
 }

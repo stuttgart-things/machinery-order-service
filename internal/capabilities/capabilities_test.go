@@ -190,11 +190,34 @@ func TestEnvironments(t *testing.T) {
 		})
 	}
 
-	t.Run("no label key for the configuration", func(t *testing.T) {
+	t.Run("no label key for the configuration refuses", func(t *testing.T) {
 		// ClusterStack comes from `cluster`; no EnvironmentConfig carries
-		// cluster.config.stuttgart-things.com/environment, so no check.
+		// cluster.config.stuttgart-things.com/environment: it would build
+		// with the defaults (stuttgart-things#4935).
 		xr := capabilities.XR{APIVersion: "config.stuttgart-things.com/v1alpha1", Kind: "ClusterStack", Environment: "anything"}
+		want := "no EnvironmentConfig on machinery-labul carries an environment label for Configuration cluster (<configuration>.config.stuttgart-things.com/environment), so spec.environmentConfig=anything would build with the defaults"
+		if got := capabilities.Check(mc, xr, now); got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+		xr.Environment = ""
 		if got := capabilities.Check(mc, xr, now); got != "" {
+			t.Errorf("no environmentConfig, yet %q", got)
+		}
+	})
+	t.Run("label key in the parent domain", func(t *testing.T) {
+		// cluster-vault-* carry cluster.config.stuttgart-things.com/environment
+		// next to the Composition's cluster.stuttgart-things.com/environment.
+		c := caps.DeepCopy()
+		c.Environments["cluster.config.stuttgart-things.com/environment"] = []string{"labul"}
+		c.Environments["cluster.stuttgart-things.com/environment"] = []string{"labul"}
+		m := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "z"}}
+		m.Status.Capabilities = c
+		xr := capabilities.XR{APIVersion: "config.stuttgart-things.com/v1alpha1", Kind: "ClusterStack", Environment: "labul"}
+		if got := capabilities.Check(m, xr, now); got != "" {
+			t.Errorf("got %q", got)
+		}
+		xr.Environment = "labda"
+		if got := capabilities.Check(m, xr, now); !strings.Contains(got, "cluster.config.stuttgart-things.com/environment=labda (it has: labul)") {
 			t.Errorf("got %q", got)
 		}
 	})
@@ -224,8 +247,9 @@ func TestEnvironments(t *testing.T) {
 	})
 }
 
-// TestUnverified (stuttgart-things#4935): an environmentConfig the service
-// has no label key to check against is said, not silently accepted.
+// TestUnverified (stuttgart-things#4935): an environmentConfig of a kind
+// whose Configuration is unknown cannot be checked; that is said, not
+// refused.
 func TestUnverified(t *testing.T) {
 	now := time.Now()
 	caps, err := capabilities.Collect(context.Background(), fleetWithLabels(), now)
@@ -234,12 +258,16 @@ func TestUnverified(t *testing.T) {
 	}
 	mc := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "machinery-labul"}}
 	mc.Status.Capabilities = caps
+	// MinioBucket's XRD was installed by hand: no Configuration.
+	bucket := capabilities.XR{APIVersion: "storage.stuttgart-things.com/v1alpha1", Kind: "MinioBucket", Environment: "labul"}
 	stack := capabilities.XR{APIVersion: "config.stuttgart-things.com/v1alpha1", Kind: "ClusterStack", Environment: "labul"}
-	vm := capabilities.XR{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeProxmoxVM", Environment: "labda"}
 
-	got := capabilities.Unverified(mc, stack, now)
-	for _, want := range []string{"spec.environmentConfig=labul of ClusterStack not checked", "on machinery-labul",
-		"<configuration>.config.stuttgart-things.com/environment", "Configuration cluster"} {
+	if got := capabilities.Check(mc, bucket, now); got != "" {
+		t.Errorf("unknown Configuration refused: %q", got)
+	}
+	got := capabilities.Unverified(mc, bucket, now)
+	for _, want := range []string{"spec.environmentConfig=labul of MinioBucket not checked",
+		"Configuration of MinioBucket.storage.stuttgart-things.com on machinery-labul is unknown"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}
@@ -250,10 +278,10 @@ func TestUnverified(t *testing.T) {
 		xr   capabilities.XR
 		at   time.Time
 	}{
-		{"checked (refused by Check)", mc, vm, now},
-		{"no environmentConfig", mc, capabilities.XR{APIVersion: stack.APIVersion, Kind: stack.Kind}, now},
-		{"stale", mc, stack, now.Add(capabilities.MaxAge + time.Second)},
-		{"no capabilities", &v1alpha1.ManagementCluster{}, stack, now},
+		{"known Configuration (Check's)", mc, stack, now},
+		{"no environmentConfig", mc, capabilities.XR{APIVersion: bucket.APIVersion, Kind: bucket.Kind}, now},
+		{"stale", mc, bucket, now.Add(capabilities.MaxAge + time.Second)},
+		{"no capabilities", &v1alpha1.ManagementCluster{}, bucket, now},
 		{"kind not installed", mc, capabilities.XR{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeVsphereVM", Environment: "labda"}, now},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -269,8 +297,11 @@ func TestUnverified(t *testing.T) {
 		}
 		x := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "x"}}
 		x.Status.Capabilities = old
-		if got := capabilities.Unverified(x, stack, now); got != "" {
+		if got := capabilities.Unverified(x, bucket, now); got != "" {
 			t.Errorf("no label data, yet %q", got)
+		}
+		if got := capabilities.Check(x, stack, now); got != "" {
+			t.Errorf("no label data, yet refused: %q", got)
 		}
 	})
 }
