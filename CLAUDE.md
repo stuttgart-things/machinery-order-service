@@ -32,12 +32,11 @@ API (`apiRunnable`, every replica).
   deliberate deviation: the claims CLI picks no file name (the template's
   `source_path` default or the caller's), and create-vm (Backstage,
   stuttgart-things) keeps its own; a VM it wrote as `<name>.yaml` still
-  blocks a service order of the same VM through `LegacyPath`. Known gap, the
-  reverse direction: the service guards only against an old `<name>.yaml`.
-  A writer that still uses `<name>.yaml` (create-vm) does not see a merged
-  `<name>-<kind>.yaml`, so the same XR can end up in two files; such a
-  writer must check for `<name>-<kind>.yaml` itself (follow-up tracked
-  internally).
+  blocks a service order of the same VM through `LegacyPath`. The reverse
+  direction (create-vm writing `<name>.yaml` next to a merged
+  `<name>-<kind>.yaml`) is caught by the fleet repo's CI:
+  `hack/check-xr-source-path.py` fails a PR that puts one XR into two files
+  of one cluster's `*-xrs` directories (stuttgart-things#5598).
 - `internal/layout` - copy of claims `internal/layout` (source-path/target-path
   placement, kustomization append); keep both in sync.
 - `internal/render` - claim-machinery-api client; forwards the caller's token,
