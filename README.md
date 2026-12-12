@@ -345,9 +345,16 @@ the service keeps the values of every `…/environment` label in
 `capabilities.environments` and refuses an XR whose `spec.environmentConfig`
 none of them has (400). The label key comes from the XR's Configuration;
 the package manager's long name (`stuttgart-things-crossplane-configurations-proxmox-vm`)
-matches its short prefix (`proxmox-vm`). No check when the XR sets no
-`environmentConfig`, when no EnvironmentConfig carries that key at all, or
-without labels from machinery.
+matches its short prefix (`proxmox-vm`); of two matching keys the longer
+prefix wins (`rancher-cluster` before `cluster`). An XR that sets an
+`environmentConfig` while no EnvironmentConfig carries the label key of its
+Configuration at all is refused too (400, or `Failed` before the pull
+request): it would build with the defaults (stuttgart-things#4935). No check
+when the XR sets no `environmentConfig`, or without labels from machinery.
+When the XR's Configuration is unknown (an XRD installed by hand, or
+machinery does not watch `Configuration`), the order is not refused: the
+pull request says **Not checked by the service** and the timeline gets the
+same note, so the reviewer checks the environment.
 `CrossplaneHealthy` needs machinery to watch the three package kinds
 (`pkg.crossplane.io`, the shared watch config in stuttgart-things/flux
 `cicd/machinery`); without them it stays Unknown.
