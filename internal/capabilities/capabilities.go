@@ -184,25 +184,75 @@ func Check(mc *v1alpha1.ManagementCluster, xr XR, now time.Time) string {
 }
 
 // checkEnvironment matches the XR's spec.environmentConfig against the
-// environment label of its Configuration. The label key's prefix is the
-// package's short name (proxmox-vm), the Configuration's name may be the
-// package manager's long one (stuttgart-things-crossplane-configurations-
-// proxmox-vm). No label key for it: the convention does not apply here.
+// environment label of its Configuration. No label key for it: the
+// convention does not apply here (see Unverified).
 func checkEnvironment(cluster string, caps *v1alpha1.Capabilities, k v1alpha1.OfferedKind, env string) string {
-	if env == "" || k.Configuration == "" || caps.Environments == nil {
+	if env == "" {
 		return ""
 	}
+	key, values := environmentKey(caps, k)
+	if key == "" || slices.Contains(values, env) {
+		return ""
+	}
+	return fmt.Sprintf("no EnvironmentConfig on %s has %s=%s (it has: %s); the XR would build with the defaults",
+		cluster, key, env, strings.Join(values, ", "))
+}
+
+// environmentKey is the environment label key of the kind's Configuration
+// and its values, "" when the cluster has none. The label key's prefix is
+// the package's short name (proxmox-vm), the Configuration's name may be the
+// package manager's long one (stuttgart-things-crossplane-configurations-
+// proxmox-vm).
+func environmentKey(caps *v1alpha1.Capabilities, k v1alpha1.OfferedKind) (string, []string) {
+	if k.Configuration == "" || caps.Environments == nil {
+		return "", nil
+	}
+	// The longest prefix wins: rancher-cluster over cluster for
+	// ...-rancher-cluster, whatever order the map is read in.
 	suffix := "." + k.Group + environmentKeySuffix
-	for key, values := range caps.Environments {
+	best, bestPrefix := "", ""
+	for key := range caps.Environments {
 		prefix, ok := strings.CutSuffix(key, suffix)
-		if !ok || (prefix != k.Configuration && !strings.HasSuffix(k.Configuration, "-"+prefix)) {
+		if ok && (prefix == k.Configuration || strings.HasSuffix(k.Configuration, "-"+prefix)) && len(prefix) > len(bestPrefix) {
+			best, bestPrefix = key, prefix
+		}
+	}
+	if best == "" {
+		return "", nil
+	}
+	return best, caps.Environments[best]
+}
+
+// Unverified says why the XR's spec.environmentConfig could not be checked
+// on the cluster (stuttgart-things#4935), or "": no environmentConfig, no
+// or stale capabilities (nothing known, nothing to say), a kind Check
+// refuses anyway, or a label key to check it against. Not a refusal: the
+// Composition may select its EnvironmentConfig by a key that does not
+// follow <configuration>.<group>/environment, or need none. The controller
+// puts it into the pull request and the timeline, so the reviewer knows the
+// environment is theirs to check.
+func Unverified(mc *v1alpha1.ManagementCluster, xr XR, now time.Time) string {
+	caps := mc.Status.Capabilities
+	if xr.Environment == "" || caps == nil || now.Sub(caps.ObservedAt.Time) > MaxAge || caps.Environments == nil {
+		return ""
+	}
+	group, _, ok := strings.Cut(xr.APIVersion, "/")
+	if !ok {
+		return ""
+	}
+	for _, k := range caps.Kinds {
+		if k.Kind != xr.Kind || k.Group != group {
 			continue
 		}
-		if slices.Contains(values, env) {
+		if key, _ := environmentKey(caps, k); key != "" {
 			return ""
 		}
-		return fmt.Sprintf("no EnvironmentConfig on %s has %s=%s (it has: %s); the XR would build with the defaults",
-			cluster, key, env, strings.Join(values, ", "))
+		of := "its Configuration is unknown"
+		if k.Configuration != "" {
+			of = "none matches Configuration " + k.Configuration
+		}
+		return fmt.Sprintf("spec.environmentConfig=%s of %s not checked: no EnvironmentConfig on %s carries a <configuration>.%s%s label (%s); check that the environment exists, or the XR may build with the defaults",
+			xr.Environment, xr.Kind, mc.Name, k.Group, environmentKeySuffix, of)
 	}
 	return ""
 }

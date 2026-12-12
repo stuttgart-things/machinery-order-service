@@ -77,7 +77,8 @@ API (`apiRunnable`, every replica).
   and `…/environment` label values from machinery's `Labels` info field;
   nil = no data, also for zero XRDs), `Check` (rendered XR's apiVersion/kind
   and `spec.environmentConfig` via `intake.XREnvironment`; fail-open when
-  stale after `MaxAge`). Intake answers 400, the controller fails the order
+  stale after `MaxAge`), `Unverified` (an environmentConfig without a label
+  key to check against: a note in the PR body and the timeline, no refusal). Intake answers 400, the controller fails the order
   before its PR.
 - `internal/controller` - the phase machine (`teardown.go`: ADR 0003,
   delete-claim PR, `TeardownPROpen` → `TearingDown` → `Deleted`). `step` loops `advance` until the

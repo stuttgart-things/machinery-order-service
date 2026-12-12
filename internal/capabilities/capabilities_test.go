@@ -223,3 +223,81 @@ func TestEnvironments(t *testing.T) {
 		}
 	})
 }
+
+// TestUnverified (stuttgart-things#4935): an environmentConfig the service
+// has no label key to check against is said, not silently accepted.
+func TestUnverified(t *testing.T) {
+	now := time.Now()
+	caps, err := capabilities.Collect(context.Background(), fleetWithLabels(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mc := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "machinery-labul"}}
+	mc.Status.Capabilities = caps
+	stack := capabilities.XR{APIVersion: "config.stuttgart-things.com/v1alpha1", Kind: "ClusterStack", Environment: "labul"}
+	vm := capabilities.XR{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeProxmoxVM", Environment: "labda"}
+
+	got := capabilities.Unverified(mc, stack, now)
+	for _, want := range []string{"spec.environmentConfig=labul of ClusterStack not checked", "on machinery-labul",
+		"<configuration>.config.stuttgart-things.com/environment", "Configuration cluster"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		mc   *v1alpha1.ManagementCluster
+		xr   capabilities.XR
+		at   time.Time
+	}{
+		{"checked (refused by Check)", mc, vm, now},
+		{"no environmentConfig", mc, capabilities.XR{APIVersion: stack.APIVersion, Kind: stack.Kind}, now},
+		{"stale", mc, stack, now.Add(capabilities.MaxAge + time.Second)},
+		{"no capabilities", &v1alpha1.ManagementCluster{}, stack, now},
+		{"kind not installed", mc, capabilities.XR{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeVsphereVM", Environment: "labda"}, now},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := capabilities.Unverified(tc.mc, tc.xr, tc.at); got != "" {
+				t.Errorf("got %q", got)
+			}
+		})
+	}
+	t.Run("machinery without labels", func(t *testing.T) {
+		old, err := capabilities.Collect(context.Background(), fleet(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "x"}}
+		x.Status.Capabilities = old
+		if got := capabilities.Unverified(x, stack, now); got != "" {
+			t.Errorf("no label data, yet %q", got)
+		}
+	})
+}
+
+// TestEnvironmentKeyLongestPrefix: of two matching label keys the longer
+// prefix wins, whatever order the map is read in.
+func TestEnvironmentKeyLongestPrefix(t *testing.T) {
+	now := time.Now()
+	mc := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "m"}}
+	mc.Status.Capabilities = &v1alpha1.Capabilities{
+		ObservedAt: metav1.NewTime(now),
+		Kinds: []v1alpha1.OfferedKind{{Kind: "RancherCluster", Group: "resources.stuttgart-things.com", Versions: []string{"v1alpha1"},
+			Configuration: "stuttgart-things-crossplane-configurations-rancher-cluster"}},
+		Environments: map[string][]string{
+			"cluster.resources.stuttgart-things.com/environment":         {"labul"},
+			"rancher-cluster.resources.stuttgart-things.com/environment": {"rancher-join-test"},
+		},
+	}
+	xr := capabilities.XR{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "RancherCluster"}
+	for i := 0; i < 20; i++ {
+		xr.Environment = "rancher-join-test"
+		if got := capabilities.Check(mc, xr, now); got != "" {
+			t.Fatalf("got %q", got)
+		}
+		xr.Environment = "labul"
+		if got := capabilities.Check(mc, xr, now); !strings.Contains(got, "rancher-cluster.resources.stuttgart-things.com/environment=labul") {
+			t.Fatalf("got %q", got)
+		}
+	}
+}

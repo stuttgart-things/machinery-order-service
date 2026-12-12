@@ -104,6 +104,11 @@ func TestClusterCapabilities(t *testing.T) {
 	e.machinery.Set("Configuration", "", "proxmox-vm", machinery.Resource{Info: map[string]string{
 		"Package": "ghcr.io/stuttgart-things/crossplane-configurations/proxmox-vm:v0.3.1", "Revision": "proxmox-vm-rev",
 	}})
+	// Environment labels for proxmox-vm only: the NativeVsphereVM's
+	// environmentConfig has nothing to be checked against (#4935).
+	e.machinery.Set(capabilities.KindEnvironmentConfig, "", "proxmox-vm-labul", machinery.Resource{Info: map[string]string{
+		"Labels": "proxmox-vm.resources.stuttgart-things.com/environment=labul",
+	}})
 	e.cluster(t, true)
 
 	mc := e.waitCluster(t, metav1.ConditionTrue)
@@ -141,5 +146,17 @@ func TestClusterCapabilities(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	e.order(t, "ord-000000000033", `{"name":"demo2","use_case":"dev"}`)
-	e.wait(t, "ord-000000000033", "PROpen", phase(v1alpha1.PhasePROpen))
+	o = e.wait(t, "ord-000000000033", "PROpen", phase(v1alpha1.PhasePROpen))
+
+	// The environment the service could not check goes to the reviewer
+	// and into the timeline (stuttgart-things#4935).
+	const note = "spec.environmentConfig=labda of NativeVsphereVM not checked: no EnvironmentConfig on machinery carries"
+	pulls := e.git.Pulls()
+	if len(pulls) != 1 || !strings.Contains(pulls[0].Body, "**Not checked by the service:** "+note) {
+		t.Errorf("PR body lacks the note: %+v", pulls)
+	}
+	last := o.Status.History[len(o.Status.History)-1]
+	if last.Phase != v1alpha1.PhasePROpen || !strings.Contains(last.Message, note) {
+		t.Errorf("timeline %+v", o.Status.History)
+	}
 }
