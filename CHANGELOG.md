@@ -1,3 +1,10 @@
+# [0.30.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.29.0...v0.30.0) (2026-12-12)
+
+
+### Features
+
+* **usage:** .params with the parameters the template was rendered with ([#89](https://github.com/stuttgart-things/machinery-order-service/issues/89)) ([9a5cd13](https://github.com/stuttgart-things/machinery-order-service/commit/9a5cd1308bf79b867c5c8ab0beee35d87503d382)), closes [#205](https://github.com/stuttgart-things/machinery-order-service/issues/205)
+
 # [0.29.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.28.0...v0.29.0) (2026-12-10)
 
 
