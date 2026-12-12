@@ -77,7 +77,7 @@ API (`apiRunnable`, every replica).
   and `…/environment` label values from machinery's `Labels` info field;
   nil = no data, also for zero XRDs), `Check` (rendered XR's apiVersion/kind
   and `spec.environmentConfig` via `intake.XREnvironment`; fail-open when
-  stale after `MaxAge`), a known Configuration without a
+  stale after `MaxAge`; a known Configuration without a
   label key refuses, #4935), `Unverified` (unknown Configuration: a note in
   the PR body and the timeline, no refusal). Intake answers 400, the controller fails the order
   before its PR.
