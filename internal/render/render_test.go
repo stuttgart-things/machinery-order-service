@@ -31,7 +31,8 @@ func TestRender(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":"invalid parameters","fields":{"size":"not allowed"}}`))
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "x", "kind": "OrderResponse", "rendered": "kind: A\n"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "x", "kind": "OrderResponse", "rendered": "kind: A\n",
+			"parameters": map[string]any{"name": body.Parameters["name"], "size": "medium"}})
 	}))
 	defer srv.Close()
 
@@ -42,6 +43,12 @@ func TestRender(t *testing.T) {
 	}
 	if gotAuth != "Bearer svc" || gotParams["name"] != "demo" {
 		t.Errorf("service token: auth %q params %v", gotAuth, gotParams)
+	}
+
+	// The parameters the API rendered with (its defaults included).
+	out, eff, err := c.RenderEffective(context.Background(), "native-vm", map[string]any{"name": "demo"}, "")
+	if err != nil || out != "kind: A\n" || eff["name"] != "demo" || eff["size"] != "medium" {
+		t.Errorf("effective: %q %v %v", out, eff, err)
 	}
 
 	if _, err := c.Render(context.Background(), "native-vm", nil, "caller"); err != nil {

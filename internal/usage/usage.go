@@ -34,9 +34,19 @@ type Data map[string]any
 
 // DataFor collects the template data of order o on cluster mc.
 func DataFor(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) Data {
+	// .params: what the service sent, overlaid with what the template was
+	// rendered with (profile and template defaults), when the API said so.
 	params := map[string]any{}
-	if rd := o.EffectiveRendered(); rd != nil && rd.Parameters != nil {
-		_ = json.Unmarshal(rd.Parameters.Raw, &params)
+	if rd := o.EffectiveRendered(); rd != nil {
+		if rd.Parameters != nil {
+			_ = json.Unmarshal(rd.Parameters.Raw, &params)
+		}
+		if rd.EffectiveParameters != nil {
+			eff := map[string]any{}
+			if json.Unmarshal(rd.EffectiveParameters.Raw, &eff) == nil {
+				maps.Copy(params, eff)
+			}
+		}
 	}
 	xr := map[string]any{}
 	if x := o.Status.XRRef; x != nil {

@@ -62,6 +62,13 @@ type Renderer interface {
 	Template(ctx context.Context, name, callerToken string) (*render.Template, error)
 }
 
+// EffectiveRenderer is a Renderer that also returns the parameters the
+// template was rendered with (render.Client.RenderEffective); Render keeps
+// them in rendered.effectiveParameters for the usage text.
+type EffectiveRenderer interface {
+	RenderEffective(ctx context.Context, template string, params map[string]any, callerToken string) (string, map[string]any, error)
+}
+
 // For returns the renderer for mc's orders: r itself, or a copy of it
 // pointed at the cluster's own claim-machinery-api when the cluster names
 // one (spec.render.claimApiUrl) and r is a *render.Client.
@@ -238,7 +245,13 @@ func Render(ctx context.Context, r Renderer, o *v1alpha1.Order, mc *v1alpha1.Man
 			delete(params, ParamRequestedBy)
 		}
 	}
-	out, err := r.Render(ctx, o.Spec.Template, params, callerToken)
+	var out string
+	var effective map[string]any
+	if er, ok := r.(EffectiveRenderer); ok {
+		out, effective, err = er.RenderEffective(ctx, o.Spec.Template, params, callerToken)
+	} else {
+		out, err = r.Render(ctx, o.Spec.Template, params, callerToken)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +270,11 @@ func Render(ctx context.Context, r Renderer, o *v1alpha1.Order, mc *v1alpha1.Man
 		return nil, err
 	}
 	rd := &v1alpha1.Rendered{Parameters: raw, RenderedAt: metav1.NewTime(time.Now().UTC().Truncate(time.Second))}
+	if effective != nil {
+		if rd.EffectiveParameters, err = Encode(effective); err != nil {
+			return nil, err
+		}
+	}
 	// The template part of the usage text (#72), kept with the render so
 	// the controller needs no token for it later. Not worth failing the
 	// order over: without it the text has the cluster and runtime parts.

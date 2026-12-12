@@ -7,6 +7,7 @@ package rendertest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 
 	"github.com/stuttgart-things/machinery-order-service/internal/render"
@@ -31,6 +32,10 @@ type Fake struct {
 	PlatformUsage string
 	// TemplateTokens are the caller tokens seen by Template, in order.
 	TemplateTokens []string
+	// Effective, when set, are the defaults RenderEffective reports on top
+	// of the parameters it got (claim-machinery-api's answer field
+	// parameters); unset, it reports none, like an API before v0.52.0.
+	Effective map[string]any
 	// others are templates besides the VM, see AddTemplate.
 	others map[string]other
 }
@@ -68,6 +73,22 @@ func (f *Fake) Template(_ context.Context, name, token string) (*render.Template
 	return &render.Template{Name: name, Type: "xr-native-vm", XR: xr, Defaults: map[string]any{
 		"templateName": "labda-vsphere", "use_case": "baseos", "size": "medium",
 	}, Identity: f.Identity, Usage: f.Usage, PlatformUsage: f.PlatformUsage}, nil
+}
+
+// RenderEffective is Render plus Effective under params, nil without
+// Effective.
+func (f *Fake) RenderEffective(ctx context.Context, template string, params map[string]any, token string) (string, map[string]any, error) {
+	out, err := f.Render(ctx, template, params, token)
+	f.mu.Lock()
+	defaults := f.Effective
+	f.mu.Unlock()
+	if err != nil || defaults == nil {
+		return out, nil, err
+	}
+	eff := map[string]any{}
+	maps.Copy(eff, defaults)
+	maps.Copy(eff, params)
+	return out, eff, nil
 }
 
 // Render renders a VM order from params.

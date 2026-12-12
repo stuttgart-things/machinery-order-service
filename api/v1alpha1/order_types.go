@@ -365,6 +365,17 @@ type Rendered struct {
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:validation:Type=object
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
+	// EffectiveParameters are the parameters the template was rendered
+	// with, as claim-machinery-api answered them (v0.52.0+): Parameters
+	// plus what the orderer's profile and the template filled in
+	// (defaults, fixed and hidden values). The usage text reads them over
+	// Parameters, so a profile default that differs from the template's
+	// is described as rendered. Empty with an older claim-machinery-api.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	EffectiveParameters *runtime.RawExtension `json:"effectiveParameters,omitempty"`
 	// Files are the files the order writes, in render order.
 	Files []RenderedFile `json:"files"`
 	// RenderedAt is when it was rendered.
