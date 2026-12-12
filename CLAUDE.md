@@ -126,7 +126,10 @@ API (`apiRunnable`, every replica).
   takes the user parts only. `internal/api/audience.go` (`SeesPlatform`:
   admins and `USAGE_PLATFORM_ROLES`, `ForAudience`, `ForCaller`) drops the
   platform parts at every output (REST, SSE via `Filter.Platform`, gRPC,
-  UI). MC `spec.usageValues` are `.cluster.values`.
+  UI). MC `spec.usageValues` are `.cluster.values`. `.params` = `rendered.parameters`
+  (what the service sent) overlaid with `rendered.effectiveParameters`
+  (claim-machinery-api v0.52.0+ answers the values it rendered with, profile
+  and template defaults included; `render.Client.RenderEffective`).
 - `internal/ghauth` - GitHub App installation token or static token.
 
 ## Deployment and CI

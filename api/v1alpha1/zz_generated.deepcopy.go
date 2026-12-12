@@ -930,6 +930,11 @@ func (in *Rendered) DeepCopyInto(out *Rendered) {
 		*out = new(runtime.RawExtension)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.EffectiveParameters != nil {
+		in, out := &in.EffectiveParameters, &out.EffectiveParameters
+		*out = new(runtime.RawExtension)
+		(*in).DeepCopyInto(*out)
+	}
 	if in.Files != nil {
 		in, out := &in.Files, &out.Files
 		*out = make([]RenderedFile, len(*in))
