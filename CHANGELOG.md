@@ -1,3 +1,10 @@
+# [0.31.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.30.1...v0.31.0) (2026-12-13)
+
+
+### Features
+
+* **api:** approve or reject an order through the API ([#65](https://github.com/stuttgart-things/machinery-order-service/issues/65)) ([#91](https://github.com/stuttgart-things/machinery-order-service/issues/91)) ([d986972](https://github.com/stuttgart-things/machinery-order-service/commit/d986972d15872a0c408663d4b67f8e0786ed8db3))
+
 ## [0.30.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.30.0...v0.30.1) (2026-12-13)
 
 
