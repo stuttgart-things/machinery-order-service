@@ -72,6 +72,16 @@ func TestOrderLifecycle(t *testing.T) {
 	if e.machinery.Dialed[0].Token != "s3cret" || !e.machinery.Dialed[0].Insecure {
 		t.Errorf("dialed %+v", e.machinery.Dialed[0])
 	}
+
+	// machinery fails for a while: the error shows, then goes again (#93).
+	e.machinery.SetDown(true)
+	e.wait(t, "ord-000000000001", "machinery error in the message", func(o *v1alpha1.Order) bool {
+		return o.Status.Phase == v1alpha1.PhaseReady && strings.Contains(o.Status.Message, "machinery unavailable")
+	})
+	e.machinery.SetDown(false)
+	o = e.wait(t, "ord-000000000001", "message back to Ready", func(o *v1alpha1.Order) bool {
+		return o.Status.Message == "NativeVsphereVM demo-vm is Ready"
+	})
 	var seen []v1alpha1.Phase
 	for _, h := range o.Status.History {
 		seen = append(seen, h.Phase)
