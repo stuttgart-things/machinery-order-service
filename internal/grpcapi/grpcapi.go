@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -233,15 +232,8 @@ func (s *Server) ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest)
 	return out, nil
 }
 
-// newer reports whether resource version rv is after since; versions that
-// are not numbers count as newer (sent rather than lost).
-func newer(rv, since string) bool {
-	a, errA := strconv.ParseUint(rv, 10, 64)
-	b, errB := strconv.ParseUint(since, 10, 64)
-	return errA != nil || errB != nil || a > b
-}
-
-// WatchOrders implements orderv1.OrderServiceServer.
+// WatchOrders implements orderv1.OrderServiceServer: the REST watch's
+// Watcher (api.Server.Watch, #90).
 func (s *Server) WatchOrders(req *orderv1.WatchOrdersRequest, stream grpc.ServerStreamingServer[orderv1.OrderEvent]) error {
 	ctx := stream.Context()
 	c := caller(ctx)
@@ -249,88 +241,49 @@ func (s *Server) WatchOrders(req *orderv1.WatchOrdersRequest, stream grpc.Server
 	if err != nil {
 		return err
 	}
-	if s.API.Hub == nil {
-		return status.Error(codes.Unavailable, "watch unavailable")
+	w, err := s.API.Watch(ctx, c, f, api.WatchOptions{
+		OrderID: req.GetOrderId(), UntilPhases: req.GetUntilPhases(),
+		SendInitial: req.GetSendInitial(), ResourceVersion: req.GetResourceVersion(),
+	})
+	switch {
+	case errors.Is(err, api.ErrWatchUnavailable):
+		return status.Error(codes.Unavailable, err.Error())
+	case errors.Is(err, api.ErrOrderNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	case err != nil:
+		return status.Error(codes.Internal, err.Error())
 	}
-	id := req.GetOrderId()
-	if id != "" {
-		visible := f.Visible
-		f.Visible = func(o *v1alpha1.Order) bool { return o.Name == id && (visible == nil || visible(o)) }
+	defer w.Close()
+	send := func(e api.Event) error {
+		out := &orderv1.OrderEvent{Type: e.Type}
+		if e.Order != nil {
+			out.Order = toOrder(e.Order, false)
+		}
+		return stream.Send(out)
 	}
-	until := req.GetUntilPhases()
-	done := func(o *v1alpha1.Order) bool {
-		return id != "" && (o.Status.Phase.Terminal() || slices.Contains(until, string(o.Status.Phase)))
-	}
-	send := func(t string, o *v1alpha1.Order) error {
-		e := &orderv1.OrderEvent{Type: t}
-		if o != nil {
-			e.Order = toOrder(api.ForAudience(o, f.Platform), false)
-		}
-		return stream.Send(e)
-	}
-
-	// Subscribe before reading the current state, so no change falls in
-	// between; a change may come twice.
-	ch, cancel := s.API.Hub.Subscribe()
-	defer cancel()
-
-	if id != "" {
-		o, err := s.API.Get(ctx, id)
-		if apierrors.IsNotFound(err) || (err == nil && !s.API.MaySee(c, o)) {
-			return status.Error(codes.NotFound, "order not found")
-		}
-		if err != nil {
-			return status.Error(codes.Internal, err.Error())
-		}
-		if f.Match(o) && (req.GetSendInitial() || done(o)) {
-			if err := send("ADDED", o); err != nil {
-				return err
-			}
-		}
-		if done(o) {
-			return nil
-		}
-	}
-	if req.GetSendInitial() {
-		if id == "" {
-			items, err := s.API.List(ctx, f)
-			if err != nil {
-				return status.Error(codes.Internal, err.Error())
-			}
-			// Oldest first, as they happened.
-			for i := len(items) - 1; i >= 0; i-- {
-				if rv := req.GetResourceVersion(); rv != "" && !newer(items[i].ResourceVersion, rv) {
-					continue
-				}
-				if err := send("ADDED", &items[i]); err != nil {
-					return err
-				}
-			}
-		}
-		if err := send("SYNCED", nil); err != nil {
+	for _, e := range w.Initial() {
+		if err := send(e); err != nil {
 			return err
 		}
 	}
-
+	if w.Ended() {
+		return nil
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case e, ok := <-ch:
+		case e, ok := <-w.Events():
 			if !ok {
 				return status.Error(codes.Unavailable, "watch closed")
 			}
-			if !f.Match(e.Order) {
-				if !f.Left(e) {
-					continue
+			e, ok, end := w.Next(e)
+			if ok {
+				if err := send(e); err != nil {
+					return err
 				}
-				// it left the caller's view (#50: owner taken away)
-				e = api.Event{Type: "DELETED", Order: e.Order}
 			}
-			if err := send(e.Type, e.Order); err != nil {
-				return err
-			}
-			if id != "" && (e.Type == "DELETED" || done(e.Order)) {
+			if end {
 				return nil
 			}
 		}

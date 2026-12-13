@@ -67,6 +67,14 @@ const (
 	PhaseDismissed Phase = "Dismissed"
 )
 
+// Phases are all phases, in the order of the Enum marker above (a test
+// keeps them in step).
+var Phases = []Phase{
+	PhaseOrdered, PhasePlaced, PhasePROpen, PhaseMerged, PhaseApplied,
+	PhaseRecovered, PhaseBuilding, PhaseReady, PhaseTeardownPROpen,
+	PhaseTearingDown, PhaseDeleted, PhaseCancelled, PhaseFailed, PhaseDismissed,
+}
+
 // Terminal reports whether nothing moves an order out of the phase any more.
 func (p Phase) Terminal() bool {
 	return p == PhaseCancelled || p == PhaseFailed || p == PhaseDismissed

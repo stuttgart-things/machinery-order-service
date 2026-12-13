@@ -5,7 +5,9 @@
 //	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true,
 //	                                    ?approvable=true); Dismissed only with
 //	                                    phase=Dismissed or all=true
-//	GET  /api/v1/orders/watch           Server-Sent Events of order changes
+//	GET  /api/v1/orders/watch           Server-Sent Events of order changes (list filters;
+//	                                    ?order_id=, ?until_phases=A,B, ?send_initial=true,
+//	                                    ?resource_version= as gRPC WatchOrders, #90)
 //	GET  /api/v1/orders/{id}            one order
 //	POST /api/v1/orders/{id}/cancel     cancel before the merge
 //	POST /api/v1/orders/{id}/approve    approve the open pull request: the service merges it (ADR 0007)
@@ -1047,23 +1049,69 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 // Stream writes order events as Server-Sent Events until the client leaves.
 // render turns an event into the data line(s); nil sends the order as JSON.
 func (s *Server) Stream(w http.ResponseWriter, r *http.Request, f Filter, name string, renderEvent func(Event) (string, bool)) {
+	s.StreamWatch(w, r, nil, f, WatchOptions{}, name, renderEvent)
+}
+
+// StreamWatch is Stream with the watch options (#90) for caller c (nil
+// only without opts.OrderID). It answers 404 before the stream for an
+// OrderID the caller may not see, and ends the stream where the watch ends.
+func (s *Server) StreamWatch(w http.ResponseWriter, r *http.Request, c *Caller, f Filter, opts WatchOptions, name string, renderEvent func(Event) (string, bool)) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	if s.Hub == nil {
-		writeError(w, http.StatusServiceUnavailable, "watch unavailable")
+	wt, err := s.Watch(r.Context(), c, f, opts)
+	switch {
+	case errors.Is(err, ErrWatchUnavailable):
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	case errors.Is(err, ErrOrderNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	ch, cancel := s.Hub.Subscribe()
-	defer cancel()
+	defer wt.Close()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprint(w, ": watching orders\n\n")
 	flusher.Flush()
+	write := func(e Event) {
+		var data string
+		if renderEvent != nil {
+			d, ok := renderEvent(e)
+			if !ok {
+				return
+			}
+			data = d
+		} else {
+			out := Event{Type: e.Type}
+			if e.Order != nil {
+				out.Order = summary(e.Order)
+			}
+			raw, err := json.Marshal(out)
+			if err != nil {
+				return
+			}
+			data = string(raw)
+		}
+		_, _ = fmt.Fprintf(w, "event: %s\n", name)
+		for _, line := range strings.Split(data, "\n") {
+			_, _ = fmt.Fprintf(w, "data: %s\n", line)
+		}
+		_, _ = fmt.Fprint(w, "\n")
+		flusher.Flush()
+	}
+	for _, e := range wt.Initial() {
+		write(e)
+	}
+	if wt.Ended() {
+		return
+	}
 	keepalive := time.NewTicker(25 * time.Second)
 	defer keepalive.Stop()
 	for {
@@ -1073,38 +1121,17 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request, f Filter, name s
 		case <-keepalive.C:
 			_, _ = fmt.Fprint(w, ": keepalive\n\n")
 			flusher.Flush()
-		case e, ok := <-ch:
+		case e, ok := <-wt.Events():
 			if !ok {
 				return
 			}
-			e.Order = ForAudience(e.Order, f.Platform)
-			if !f.Match(e.Order) {
-				if !f.Left(e) {
-					continue
-				}
-				// it left the caller's view (#50: owner taken away)
-				e = Event{Type: "DELETED", Order: e.Order}
+			e, send, end := wt.Next(e)
+			if send {
+				write(e)
 			}
-			var data string
-			if renderEvent != nil {
-				d, ok := renderEvent(e)
-				if !ok {
-					continue
-				}
-				data = d
-			} else {
-				raw, err := json.Marshal(Event{Type: e.Type, Order: summary(e.Order)})
-				if err != nil {
-					continue
-				}
-				data = string(raw)
+			if end {
+				return
 			}
-			_, _ = fmt.Fprintf(w, "event: %s\n", name)
-			for _, line := range strings.Split(data, "\n") {
-				_, _ = fmt.Fprintf(w, "data: %s\n", line)
-			}
-			_, _ = fmt.Fprint(w, "\n")
-			flusher.Flush()
 		}
 	}
 }
@@ -1118,7 +1145,12 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.Stream(w, r, f, "order", nil)
+	opts, err := watchOptions(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.StreamWatch(w, r, c, f, opts, "order", nil)
 }
 
 // ClusterInfo is one entry of GET /api/v1/management-clusters: what an
