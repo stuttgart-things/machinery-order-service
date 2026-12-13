@@ -793,9 +793,9 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 
 	switch {
 	case res.Found && res.Ready:
-		if o.Status.Phase != v1alpha1.PhaseReady {
-			SetPhase(o, v1alpha1.PhaseReady, fmt.Sprintf("%s %s is Ready", x.Kind, x.Name))
-		}
+		// Also when already Ready: the message may still hold an error of an
+		// earlier poll (#93). SetPhase adds no history for the same phase.
+		SetPhase(o, v1alpha1.PhaseReady, fmt.Sprintf("%s %s is Ready", x.Kind, x.Name))
 		return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
 	case res.Found:
 		if o.Status.Phase != v1alpha1.PhaseReady {
