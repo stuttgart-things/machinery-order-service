@@ -53,7 +53,7 @@ API (`apiRunnable`, every replica).
   without `managementCluster`. `internal/api/templates.go`
   serves it (`GET /api/v1/templates[/{name}]`), gRPC `ListTemplates`/`GetTemplate`.
 - `internal/delivery` - GitHub API only (git data API: tree, commit, ref; no
-  clone). Idempotent `Open` recognises its own branch/PR by the `Order-Id:`
+  clone); `Comment` for approve/reject. Idempotent `Open` recognises its own branch/PR by the `Order-Id:`
   commit trailer; `File.Delete` removes a file (teardown). A foreign branch
   whose head is on the base is deleted and recreated (#20). `ConflictError` =
   taken file/branch (order Failed; a teardown only records it).
@@ -83,16 +83,25 @@ API (`apiRunnable`, every replica).
   phase stops moving. Errors that retrying cannot fix end in `Failed`
   (`fail`), others go back to controller-runtime's backoff.
 - `internal/api` - REST + SSE (`Hub`, fed by the Order informer). `Create`,
-  `List`, `Get`, `Cancel`, `Teardown`, `Dismiss`, `Stream` are shared with the
-  UI. `Dismiss` (`dismiss.go`) closes a Failed/Cancelled order as `Dismissed`
+  `List`, `Get`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Stream`
+  are shared with the UI. `Dismiss` (`dismiss.go`) closes a Failed/Cancelled order as `Dismissed`
   after checking itself that nothing of this order is left (files on the base
   branch by order-id annotation, own branches by `Order-Id:` trailer, open
   PRs, the XR machinery finds unless its order-id label is another order's);
   lists hide `Dismissed`
   (`Filter.Listed`) unless `phase=Dismissed`/`all=true`, the watch does not.
+- Approval (#65, ADR 0007): `internal/approval` (ManagementCluster
+  `spec.approval.rules`: `Find`, `Rule`, `Method`, `SelfApproval`),
+  `internal/api/approval.go` (`Approve`, `Reject` → `spec.decision`;
+  `Approvable` for `?approvable=true`; `MayApprove`/`MayReject` for the UI),
+  controller `approval.go` (`decided`: reject = comment, close, `Cancelled`
+  with event `Rejected`; approve = comment, history note with event
+  `Approved`, then `mergeWhenGreen`, the code path shared with auto-merge,
+  only while the PR head is `spec.decision.commitSHA`). `PhaseTransition.event`
+  (`AwaitingApproval`, `Approved`, `Rejected`) drives `notify.Messages`.
 - `internal/grpcapi` - gRPC API (`api/proto/order/v1`, generated code next to
   the .proto, `GRPC_PORT` 9090) on top of `internal/api`'s `Server`
-  (`Identify`, `Create`, `List`, `Cancel`, `Teardown`, `Dismiss`, `Hub`); no rules of
+  (`Identify`, `Create`, `List`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Hub`); no rules of
   its own.
 - `internal/auth` - copy of claim-machinery-api `internal/auth` (same env
   vars); keep in sync.
