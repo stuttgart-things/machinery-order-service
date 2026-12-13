@@ -73,6 +73,6 @@ The service merges with its GitHub App, as auto-merge does. The approver's ident
 
 - Approvers decide in Backstage or with claims, with their own token. The service enforces the rules for every client.
 - No cluster has approval by default. Turning it on is a change to the ManagementCluster in the fleet repo. Clusters without it behave exactly as before.
-- Approvers who are not admins must be able to see the orders they approve: through an owner group they belong to (ADR 0001), or as admins who are also named in a rule. If platform engineers should approve orders that are not owned by one of their groups, ADR 0001 needs an extension (for example "approvers see what they may approve"). This ADR does not make that change.
+- Approvers approve only orders they can see (decided 2026-12-13): through an owner group they belong to (ADR 0001), or as admins who are also named in a rule. A rule does not widen visibility; "approvers see what they may approve" was considered and rejected. A platform engineer who should approve a team's orders needs a group that sees them, which keeps ADR 0001 the one place that decides visibility.
 - The orderer cannot approve their own order through the API, but someone with GitHub write access still can merge it in GitHub. Branch protection in the fleet repo is what governs that path.
 - Out of scope: more than one approval per order, time windows, delegation, and approving teardowns (a teardown PR still needs a human merge in GitHub or auto-merge).
