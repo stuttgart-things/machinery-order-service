@@ -90,6 +90,9 @@ API (`apiRunnable`, every replica).
   PRs, the XR machinery finds unless its order-id label is another order's);
   lists hide `Dismissed`
   (`Filter.Listed`) unless `phase=Dismissed`/`all=true`, the watch does not.
+  `watch.go`: `Server.Watch`/`Watcher` (`order_id`, `until_phases`,
+  `send_initial`, `resource_version`, #90) is the one watch of the REST
+  watch (`StreamWatch`, query parameters) and gRPC `WatchOrders`.
 - Approval (#65, ADR 0007): `internal/approval` (ManagementCluster
   `spec.approval.rules`: `Find`, `Rule`, `Method`, `SelfApproval`),
   `internal/api/approval.go` (`Approve`, `Reject` → `spec.decision`;
