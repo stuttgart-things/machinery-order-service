@@ -158,6 +158,43 @@ const (
 	ActionTeardown AutoMergeAction = "teardown"
 )
 
+// Approval says who may approve or reject this cluster's orders through
+// the API (POST /api/v1/orders/{id}/approve and /reject,
+// docs/adr/0007-approval.md). Unset: both answer 403, a human merges or
+// closes the pull request in GitHub as before.
+type Approval struct {
+	// Method is the merge method of an approved order's pull request;
+	// empty = spec.autoMerge.method, else merge.
+	// +kubebuilder:validation:Enum=merge;squash;rebase
+	// +optional
+	Method string `json:"method,omitempty"`
+	// Rules: an approver must match one of them. The orderer never
+	// approves their own order.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Rules []ApprovalRule `json:"rules,omitempty"`
+}
+
+// ApprovalRule lets some users and groups approve or reject some
+// templates' orders.
+type ApprovalRule struct {
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Users are approvers (user:default/<name>). A rule without users and
+	// groups matches nobody.
+	// +optional
+	Users []string `json:"users,omitempty"`
+	// Groups are the approver's groups (group:default/<name>), from the
+	// token's roles.
+	// +optional
+	Groups []string `json:"groups,omitempty"`
+	// Templates the rule covers; empty = any.
+	// +optional
+	Templates []string `json:"templates,omitempty"`
+}
+
 // ManagementClusterSpec describes a cluster that applies orders: Flux pulls
 // its orders directory, Crossplane builds the XRs.
 type ManagementClusterSpec struct {
@@ -179,6 +216,11 @@ type ManagementClusterSpec struct {
 	// itself. Unset: every pull request waits for a human.
 	// +optional
 	AutoMerge *AutoMerge `json:"autoMerge,omitempty"`
+	// Approval lets people approve or reject open orders through the API
+	// (docs/adr/0007-approval.md). Unset: only a merge or close in GitHub
+	// decides.
+	// +optional
+	Approval *Approval `json:"approval,omitempty"`
 	// Cordoned refuses new orders.
 	// +optional
 	Cordoned bool `json:"cordoned,omitempty"`

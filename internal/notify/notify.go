@@ -1,6 +1,8 @@
 // Package notify tells people about their orders (#72): one homerun2
 // message per phase change that needs them (PR open, Ready, Failed,
-// teardown PR open, Deleted), pitched to a homerun2 omni-pitcher. Delivery
+// teardown PR open, Deleted) and per approval event (awaiting approval,
+// approved, rejected; docs/adr/0007-approval.md), pitched to a homerun2
+// omni-pitcher. Delivery
 // to a person (mail, inbox) is homerun2's catchers' and #73's business.
 //
 // Sending is best effort, as in claim-machinery-api: a message that cannot
@@ -134,6 +136,9 @@ func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Messa
 		URL:          link,
 	}
 	what := subject(o)
+	if h.Event != "" {
+		return eventMessage(o, h, m, what)
+	}
 	switch h.Phase {
 	case v1alpha1.PhasePROpen:
 		if o.Spec.Recovered != nil {
@@ -192,6 +197,42 @@ func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Messa
 	}
 	m.Tags = tags(o, h.Phase)
 	return m, true
+}
+
+// eventMessage is the message of an approval event
+// (docs/adr/0007-approval.md). Its tags carry "approval", so a catcher can
+// route "awaiting approval" to the approvers.
+func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what string) (Message, bool) {
+	pr := prOf(o.Status.Delivery)
+	switch h.Event {
+	case v1alpha1.EventAwaitingApproval:
+		m.Severity = "warning"
+		m.Title = fmt.Sprintf("Order %s waits for approval", o.Name)
+		m.Message = fmt.Sprintf("%s waits for approval%s: approve or reject it in machinery-order-service, or merge or close the pull request.",
+			what, prRef(pr))
+	case v1alpha1.EventApproved:
+		m.Severity = "success"
+		m.Title = fmt.Sprintf("Order %s approved", o.Name)
+		m.Message = fmt.Sprintf("%s was %s. The service merges its pull request%s once its checks pass.", what, h.Message, prRef(pr))
+	case v1alpha1.EventRejected:
+		m.Severity = "error"
+		m.Title = fmt.Sprintf("Order %s rejected", o.Name)
+		m.Message = fmt.Sprintf("%s was %s.", what, h.Message)
+	default:
+		return m, false
+	}
+	if pr != nil && m.URL == "" {
+		m.URL = pr.URL
+	}
+	m.Tags = tags(o, h.Phase) + ",approval," + strings.ToLower(h.Event)
+	return m, true
+}
+
+func prRef(pr *v1alpha1.PullRequest) string {
+	if pr == nil {
+		return ""
+	}
+	return fmt.Sprintf(" #%d (%s)", pr.Number, pr.URL)
 }
 
 func subject(o *v1alpha1.Order) string {

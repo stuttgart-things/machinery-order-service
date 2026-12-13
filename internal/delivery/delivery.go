@@ -90,6 +90,9 @@ type Deliverer interface {
 	Contains(ctx context.Context, repository, sha, head string) (bool, error)
 	Checks(ctx context.Context, repository, sha string) (*Checks, error)
 	Merge(ctx context.Context, repository string, number int, sha, method string) error
+	// Comment adds a comment to pull request number (an approval or
+	// rejection through the API, docs/adr/0007-approval.md).
+	Comment(ctx context.Context, repository string, number int, body string) error
 }
 
 // Checks is the state of a commit's check runs and commit statuses.
@@ -649,6 +652,18 @@ func (g *GitHub) Merge(ctx context.Context, repository string, number int, sha, 
 			return &NotMergeableError{Msg: fmt.Sprintf("pull request #%d is not mergeable: %v", number, err)}
 		}
 		return fmt.Errorf("merging pull request #%d: %w", number, err)
+	}
+	return nil
+}
+
+// Comment adds a comment to pull request number.
+func (g *GitHub) Comment(ctx context.Context, repository string, number int, body string) error {
+	owner, repo, err := split(repository)
+	if err != nil {
+		return err
+	}
+	if _, _, err := g.Client.Issues.CreateComment(ctx, owner, repo, number, &github.IssueComment{Body: github.Ptr(body)}); err != nil {
+		return fmt.Errorf("commenting on pull request #%d: %w", number, err)
 	}
 	return nil
 }

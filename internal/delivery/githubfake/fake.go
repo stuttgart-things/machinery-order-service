@@ -38,6 +38,8 @@ type PR struct {
 	Merged   bool
 	MergeSHA string
 	Labels   []string
+	// Comments are the bodies of the comments on the pull request.
+	Comments []string
 }
 
 // Server is the fake. Owner/Repo is the only repository it serves.
@@ -142,7 +144,9 @@ func (s *Server) Pulls() []PR {
 	defer s.mu.Unlock()
 	out := make([]PR, 0, len(s.pulls))
 	for _, p := range s.pulls {
-		out = append(out, *p)
+		cp := *p
+		cp.Labels, cp.Comments = slices.Clone(p.Labels), slices.Clone(p.Comments)
+		out = append(out, cp)
 	}
 	return out
 }
@@ -506,6 +510,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			sha := s.merge(n)
 			writeJSON(w, 200, map[string]any{"sha": sha, "merged": true})
 		}
+
+	case r.Method == http.MethodPost && strings.HasPrefix(rest, "issues/") && strings.HasSuffix(rest, "/comments"):
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rest, "issues/"), "/comments"))
+		pr := s.pull(n)
+		if err != nil || pr == nil {
+			notFound(w)
+			return
+		}
+		var in struct{ Body string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		pr.Comments = append(pr.Comments, in.Body)
+		writeJSON(w, 201, map[string]any{"id": len(pr.Comments), "body": in.Body})
 
 	case r.Method == http.MethodPost && strings.HasPrefix(rest, "issues/") && strings.HasSuffix(rest, "/labels"):
 		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rest, "issues/"), "/labels"))
