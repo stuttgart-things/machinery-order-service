@@ -1,3 +1,10 @@
+## [0.30.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.30.0...v0.30.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **controller:** reset a Ready order's message after a machinery error ([#94](https://github.com/stuttgart-things/machinery-order-service/issues/94)) ([9020898](https://github.com/stuttgart-things/machinery-order-service/commit/902089816030d4e5ebdffd9a66a508700594a2ff)), closes [#93](https://github.com/stuttgart-things/machinery-order-service/issues/93)
+
 # [0.30.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.29.0...v0.30.0) (2026-12-12)
 
 
