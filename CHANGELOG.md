@@ -1,3 +1,10 @@
+# [0.32.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.31.0...v0.32.0) (2026-12-13)
+
+
+### Features
+
+* **api:** order_id, until_phases and send_initial on the REST watch ([#90](https://github.com/stuttgart-things/machinery-order-service/issues/90)) ([#92](https://github.com/stuttgart-things/machinery-order-service/issues/92)) ([b0956c7](https://github.com/stuttgart-things/machinery-order-service/commit/b0956c78d1dacd5d813a9ac186c0e8bbc9fd069d))
+
 # [0.31.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.30.1...v0.31.0) (2026-12-13)
 
 
