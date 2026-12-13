@@ -1,7 +1,7 @@
 // Package grpcapi is the service's gRPC API (api/proto/order/v1, #24). It
 // calls the same service layer as the REST API (internal/api): validation
-// and rendering at intake, visibility (ADR 0001), auto-merge rules (ADR 0002)
-// and teardown (ADR 0003). The watch hangs on the same Hub.
+// and rendering at intake, visibility (ADR 0001), auto-merge rules (ADR 0002),
+// teardown (ADR 0003) and approval (ADR 0007). The watch hangs on the same Hub.
 //
 // Auth is the REST API's: a ZITADEL bearer token in the "authorization"
 // metadata, checked against the same configuration. Health
@@ -198,7 +198,7 @@ func (s *Server) GetOrder(ctx context.Context, req *orderv1.GetOrderRequest) (*o
 }
 
 // filter is the REST API's filter for the request.
-func (s *Server) filter(c *api.Caller, f *orderv1.OrderFilter) (api.Filter, error) {
+func (s *Server) filter(ctx context.Context, c *api.Caller, f *orderv1.OrderFilter) (api.Filter, error) {
 	out := api.Filter{Phase: f.GetPhase(), Cluster: f.GetCluster(), Visible: s.API.VisibleTo(c), All: f.GetAll(), Platform: s.API.SeesPlatform(c)}
 	if f.GetMine() {
 		if c.Ref == "" {
@@ -206,12 +206,19 @@ func (s *Server) filter(c *api.Caller, f *orderv1.OrderFilter) (api.Filter, erro
 		}
 		out.RequestedBy = c.Ref
 	}
+	if f.GetApprovable() {
+		a, err := s.API.Approvable(ctx, c)
+		if err != nil {
+			return out, status.Error(codes.Internal, err.Error())
+		}
+		out.Approvable = a
+	}
 	return out, nil
 }
 
 // ListOrders implements orderv1.OrderServiceServer.
 func (s *Server) ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest) (*orderv1.ListOrdersResponse, error) {
-	f, err := s.filter(caller(ctx), req.GetFilter())
+	f, err := s.filter(ctx, caller(ctx), req.GetFilter())
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +245,7 @@ func newer(rv, since string) bool {
 func (s *Server) WatchOrders(req *orderv1.WatchOrdersRequest, stream grpc.ServerStreamingServer[orderv1.OrderEvent]) error {
 	ctx := stream.Context()
 	c := caller(ctx)
-	f, err := s.filter(c, req.GetFilter())
+	f, err := s.filter(ctx, c, req.GetFilter())
 	if err != nil {
 		return err
 	}
@@ -355,6 +362,24 @@ func (s *Server) DismissOrder(ctx context.Context, req *orderv1.DismissOrderRequ
 	return result(code, s.API.ForCaller(c, body), false)
 }
 
+// ApproveOrder implements orderv1.OrderServiceServer.
+func (s *Server) ApproveOrder(ctx context.Context, req *orderv1.ApproveOrderRequest) (*orderv1.Order, error) {
+	c := caller(ctx)
+	code, body := s.API.Approve(ctx, c, req.GetId(), api.ApproveRequest{
+		Comment: req.GetComment(), ResourceVersion: req.GetResourceVersion(),
+	})
+	return result(code, s.API.ForCaller(c, body), false)
+}
+
+// RejectOrder implements orderv1.OrderServiceServer.
+func (s *Server) RejectOrder(ctx context.Context, req *orderv1.RejectOrderRequest) (*orderv1.Order, error) {
+	c := caller(ctx)
+	code, body := s.API.Reject(ctx, c, req.GetId(), api.RejectRequest{
+		Reason: req.GetReason(), ResourceVersion: req.GetResourceVersion(),
+	})
+	return result(code, s.API.ForCaller(c, body), false)
+}
+
 // ListMessages implements orderv1.OrderServiceServer.
 func (s *Server) ListMessages(ctx context.Context, req *orderv1.ListMessagesRequest) (*orderv1.ListMessagesResponse, error) {
 	ms, err := s.API.Messages(ctx, caller(ctx), req.GetView(), req.GetUnreadOnly())
@@ -413,6 +438,12 @@ func (s *Server) ListManagementClusters(ctx context.Context, _ *orderv1.ListMana
 					pr.Actions = append(pr.Actions, string(a))
 				}
 				mc.AutoMergeRules = append(mc.AutoMergeRules, pr)
+			}
+		}
+		if ap := c.Approval; ap != nil {
+			mc.ApprovalMethod = ap.Method
+			for _, r := range ap.Rules {
+				mc.ApprovalRules = append(mc.ApprovalRules, &orderv1.ApprovalRule{Name: r.Name, Users: r.Users, Groups: r.Groups, Templates: r.Templates})
 			}
 		}
 		out.Clusters = append(out.Clusters, mc)
@@ -474,6 +505,9 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 	if am := o.Spec.AutoMerge; am != nil {
 		out.AutoMergeRule = am.Rule
 	}
+	if d := o.Spec.Decision; d != nil {
+		out.Decision = &orderv1.Decision{Decision: d.Decision, By: d.By, At: ts(&d.At), Rule: d.Rule, Comment: d.Comment, CommitSha: d.CommitSHA}
+	}
 	if t := o.Spec.Teardown; t != nil {
 		td := &orderv1.Teardown{Attempt: int32(t.Attempt), RequestedBy: t.RequestedBy, Reason: t.Reason}
 		if t.AutoMerge != nil {
@@ -501,7 +535,7 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 		}
 	}
 	for _, h := range o.Status.History {
-		out.History = append(out.History, &orderv1.PhaseTransition{Phase: string(h.Phase), Time: ts(&h.Time), Message: h.Message})
+		out.History = append(out.History, &orderv1.PhaseTransition{Phase: string(h.Phase), Time: ts(&h.Time), Message: h.Message, Event: h.Event})
 	}
 	for _, c := range o.Status.Conditions {
 		out.Conditions = append(out.Conditions, &orderv1.Condition{

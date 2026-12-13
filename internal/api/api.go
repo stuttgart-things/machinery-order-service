@@ -2,11 +2,14 @@
 //
 //	POST /api/v1/orders                 order (201), rendered with the caller's token; without
 //	                                    managementCluster the service places it (ADR 0005)
-//	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true);
-//	                                    Dismissed only with phase=Dismissed or all=true
+//	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true,
+//	                                    ?approvable=true); Dismissed only with
+//	                                    phase=Dismissed or all=true
 //	GET  /api/v1/orders/watch           Server-Sent Events of order changes
 //	GET  /api/v1/orders/{id}            one order
 //	POST /api/v1/orders/{id}/cancel     cancel before the merge
+//	POST /api/v1/orders/{id}/approve    approve the open pull request: the service merges it (ADR 0007)
+//	POST /api/v1/orders/{id}/reject     reject it: the pull request is closed, the order Cancelled
 //	POST /api/v1/orders/{id}/teardown   remove what a merged order built (ADR 0003)
 //	POST /api/v1/orders/{id}/dismiss    close a Failed/Cancelled order with nothing left
 //	POST /api/v1/recover                rebuild lost Orders from git, admins (ADR 0004)
@@ -157,6 +160,8 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET "+p+"/api/v1/orders/{id}", s.get)
 		mux.HandleFunc("GET "+p+"/api/v1/orders/{id}/usage", s.usage)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/cancel", s.cancel)
+		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/approve", s.approve)
+		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/reject", s.reject)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/teardown", s.teardown)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/dismiss", s.dismiss)
 		mux.HandleFunc("GET "+p+"/api/v1/messages", s.listMessages)
@@ -820,6 +825,9 @@ type Filter struct {
 	// All keeps Dismissed orders in a list; without it a list shows them
 	// only when Phase asks for Dismissed.
 	All bool
+	// Approvable, when set, keeps the orders the caller may approve now
+	// (?approvable=true, Server.Approvable).
+	Approvable func(*v1alpha1.Order) bool
 }
 
 // Listed reports whether a list shows o: it passes the filter, and it is
@@ -843,6 +851,7 @@ func (f Filter) Left(e Event) bool {
 // Match reports whether o passes the filter.
 func (f Filter) Match(o *v1alpha1.Order) bool {
 	return (f.Visible == nil || f.Visible(o)) &&
+		(f.Approvable == nil || f.Approvable(o)) &&
 		(f.RequestedBy == "" || o.Spec.RequestedBy == f.RequestedBy) &&
 		(f.Phase == "" || string(o.Status.Phase) == f.Phase) &&
 		(f.Cluster == "" || o.Spec.Placement.ManagementCluster == f.Cluster) &&
@@ -858,6 +867,14 @@ func (s *Server) filter(w http.ResponseWriter, r *http.Request, c *Caller) (Filt
 			return f, false
 		}
 		f.RequestedBy = c.Ref
+	}
+	if q.Get("approvable") == "true" {
+		a, err := s.Approvable(r.Context(), c)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return f, false
+		}
+		f.Approvable = a
 	}
 	return f, true
 }
@@ -1115,6 +1132,9 @@ type ClusterInfo struct {
 	OrdersPath string `json:"ordersPath,omitempty"`
 	// AutoMerge lists who may order with autoMerge, and what.
 	AutoMerge *v1alpha1.AutoMerge `json:"autoMerge,omitempty"`
+	// Approval lists who may approve or reject orders through the API
+	// (docs/adr/0007-approval.md).
+	Approval *v1alpha1.Approval `json:"approval,omitempty"`
 	// Ready is True, False or Unknown (no machinery, not checked yet, or
 	// the last check is stale). False refuses orders like cordoned (#31).
 	Ready        string `json:"ready"`
@@ -1154,8 +1174,8 @@ func (s *Server) Clusters(ctx context.Context, c *Caller) ([]ClusterInfo, error)
 		out = append(out, ClusterInfo{
 			Name: mc.Name, Lab: mc.Spec.Lab, Cordoned: mc.Spec.Cordoned,
 			Repository: mc.Spec.GitOps.Repository, OrdersPath: mc.Spec.GitOps.OrdersPath,
-			AutoMerge: mc.Spec.AutoMerge,
-			Ready:     string(ready), ReadyMessage: msg,
+			AutoMerge: mc.Spec.AutoMerge, Approval: mc.Spec.Approval,
+			Ready: string(ready), ReadyMessage: msg,
 			Conditions: mc.Status.Conditions, CheckedAt: mc.Status.CheckedAt,
 			AllowedKinds: mc.Spec.AllowedKinds,
 			OrderRoles:   mc.Spec.OrderRoles, PlacementPriority: mc.Spec.PlacementPriority, Open: open(mc),
