@@ -337,7 +337,7 @@ func TestAllOrdersByGroup(t *testing.T) {
 			t.Errorf("group %s before %s", hd, heads[i-1])
 		}
 	}
-	if !(idx(heads[1]) < idx("ord-ops") && idx("ord-ops") < idx(heads[2])) {
+	if idx(heads[1]) >= idx("ord-ops") || idx("ord-ops") >= idx(heads[2]) {
 		t.Error("ord-ops not under its group")
 	}
 	// html/template writes & in a JS string as &, which the browser reads as &.

@@ -427,7 +427,7 @@ func (g *GitHub) commit(ctx context.Context, owner, repo string, r Request, res 
 				originals[kp] = raw
 				order = append(order, kp)
 			}
-			after := raw
+			var after string
 			if f.Delete {
 				after = removeEntry(raw, path.Base(f.Path))
 			} else if after, _, err = layout.AppendEntry(kp, raw, path.Base(f.Path)); err != nil {

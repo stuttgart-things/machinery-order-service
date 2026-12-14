@@ -18,6 +18,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
@@ -89,14 +90,28 @@ func namespace() string {
 	return "machinery-order-service"
 }
 
+// listen opens the API and gRPC listeners. TestServe replaces it to hand
+// serve listeners it already holds, so no other process can take the ports
+// between picking and binding them (#95).
+var listen = net.Listen
+
+// controllerOptions are the manager's controller defaults. TestServe runs
+// serve more than once in one process (-count) and turns off the check for
+// unique controller names there.
+var controllerOptions config.Controller
+
 // apiRunnable serves the API on every replica, leader or not.
 type apiRunnable struct{ srv *http.Server }
 
 func (a apiRunnable) NeedLeaderElection() bool { return false }
 
 func (a apiRunnable) Start(ctx context.Context) error {
+	lis, err := listen("tcp", a.srv.Addr)
+	if err != nil {
+		return fmt.Errorf("API: %w", err)
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- a.srv.ListenAndServe() }()
+	go func() { errc <- a.srv.Serve(lis) }()
 	slog.Info("API listening", "addr", a.srv.Addr)
 	select {
 	case <-ctx.Done():
@@ -120,7 +135,7 @@ type grpcRunnable struct {
 func (g grpcRunnable) NeedLeaderElection() bool { return false }
 
 func (g grpcRunnable) Start(ctx context.Context) error {
-	lis, err := net.Listen("tcp", g.addr)
+	lis, err := listen("tcp", g.addr)
 	if err != nil {
 		return fmt.Errorf("gRPC: %w", err)
 	}
@@ -202,6 +217,7 @@ func serve(ctx context.Context) error {
 		LeaderElection:          envBool("LEADER_ELECT"),
 		LeaderElectionID:        "machinery-order-service.order.machinery.stuttgart-things.com",
 		LeaderElectionNamespace: ns,
+		Controller:              controllerOptions,
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
 			&v1alpha1.Order{}:   {Namespaces: map[string]cache.Config{ns: {}}},
 			&v1alpha1.Message{}: {Namespaces: map[string]cache.Config{ns: {}}},

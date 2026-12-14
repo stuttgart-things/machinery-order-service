@@ -158,7 +158,7 @@ API (`apiRunnable`, every replica).
   neutral `tests/kcl-release-profile.yaml` (no ManagementClusters, route, auth
   or GitHub App; clusters patch those in with Flux). Flat keys, as the Dagger
   KCL module and the release workflow read them. Locally: `kcl run deployment -D config.claimApiUrl=...`.
-- `.dagger/`: lint, build, build-and-test (setup-envtest in the container),
+- `.dagger/`: lint (findings fail CI, #97), build, build-and-test (setup-envtest in the container),
   build-image (ko, `.ko.yaml`), scan-image (Trivy). Image base: distroless
   static; version via `internal/version` ldflags.
 - Workflows: `build-test` (Dagger), `build-scan-image` and `release` (shared
