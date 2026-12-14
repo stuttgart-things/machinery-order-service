@@ -2,6 +2,7 @@ package intake_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -324,5 +325,35 @@ func TestRenderKeepsTemplateUsage(t *testing.T) {
 	}
 	if len(f.TemplateTokens) != 1 || f.TemplateTokens[0] != "caller" {
 		t.Errorf("template read with %v, want once with the caller's token", f.TemplateTokens)
+	}
+}
+
+// The parameters the template was rendered with (profile and template
+// defaults) land in rendered.effectiveParameters; an API that sends none
+// leaves it empty, parameters stay what was sent.
+func TestRenderEffectiveParameters(t *testing.T) {
+	f := &rendertest.Fake{}
+	rd, err := intake.Render(context.Background(), f, order(t, map[string]any{"name": "demo"}), cluster(), "caller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rd.EffectiveParameters != nil {
+		t.Errorf("no effective parameters from the API, got %s", rd.EffectiveParameters.Raw)
+	}
+
+	f = &rendertest.Fake{Effective: map[string]any{"provider_config": "minio-labda", "name": "ignored"}}
+	rd, err = intake.Render(context.Background(), f, order(t, map[string]any{"name": "demo"}), cluster(), "caller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var eff, sent map[string]any
+	if rd.EffectiveParameters == nil || json.Unmarshal(rd.EffectiveParameters.Raw, &eff) != nil {
+		t.Fatalf("effective parameters missing")
+	}
+	if eff["provider_config"] != "minio-labda" || eff["name"] != "demo" {
+		t.Errorf("effective %v", eff)
+	}
+	if json.Unmarshal(rd.Parameters.Raw, &sent) != nil || sent["provider_config"] != nil {
+		t.Errorf("parameters must stay what was sent: %v", sent)
 	}
 }

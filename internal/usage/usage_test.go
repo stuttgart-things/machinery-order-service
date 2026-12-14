@@ -202,3 +202,18 @@ func TestRefParts(t *testing.T) {
 		t.Fatalf("%v %q", err, text)
 	}
 }
+
+// .params: what was sent, overlaid with the parameters the template was
+// rendered with (a profile default the template does not have).
+func TestDataForEffectiveParameters(t *testing.T) {
+	o := order()
+	o.Spec.Rendered.EffectiveParameters = &runtime.RawExtension{Raw: []byte(`{"name":"mos-martin","provider_config":"minio-labda"}`)}
+	p := DataFor(o, cluster(""))["params"].(map[string]any)
+	if p["provider_config"] != "minio-labda" || p["name"] != "mos-martin" || p["owner"] != "group:default/mos" {
+		t.Errorf("params %v", p)
+	}
+	o.Spec.Rendered.EffectiveParameters = nil
+	if p := DataFor(o, cluster(""))["params"].(map[string]any); p["provider_config"] != nil {
+		t.Errorf("without effective parameters: %v", p)
+	}
+}

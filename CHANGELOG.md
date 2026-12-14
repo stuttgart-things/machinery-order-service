@@ -1,3 +1,31 @@
+# [0.32.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.31.0...v0.32.0) (2026-12-13)
+
+
+### Features
+
+* **api:** order_id, until_phases and send_initial on the REST watch ([#90](https://github.com/stuttgart-things/machinery-order-service/issues/90)) ([#92](https://github.com/stuttgart-things/machinery-order-service/issues/92)) ([b0956c7](https://github.com/stuttgart-things/machinery-order-service/commit/b0956c78d1dacd5d813a9ac186c0e8bbc9fd069d))
+
+# [0.31.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.30.1...v0.31.0) (2026-12-13)
+
+
+### Features
+
+* **api:** approve or reject an order through the API ([#65](https://github.com/stuttgart-things/machinery-order-service/issues/65)) ([#91](https://github.com/stuttgart-things/machinery-order-service/issues/91)) ([d986972](https://github.com/stuttgart-things/machinery-order-service/commit/d986972d15872a0c408663d4b67f8e0786ed8db3))
+
+## [0.30.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.30.0...v0.30.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **controller:** reset a Ready order's message after a machinery error ([#94](https://github.com/stuttgart-things/machinery-order-service/issues/94)) ([9020898](https://github.com/stuttgart-things/machinery-order-service/commit/902089816030d4e5ebdffd9a66a508700594a2ff)), closes [#93](https://github.com/stuttgart-things/machinery-order-service/issues/93)
+
+# [0.30.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.29.0...v0.30.0) (2026-12-12)
+
+
+### Features
+
+* **usage:** .params with the parameters the template was rendered with ([#89](https://github.com/stuttgart-things/machinery-order-service/issues/89)) ([9a5cd13](https://github.com/stuttgart-things/machinery-order-service/commit/9a5cd1308bf79b867c5c8ab0beee35d87503d382)), closes [#205](https://github.com/stuttgart-things/machinery-order-service/issues/205)
+
 # [0.29.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.28.0...v0.29.0) (2026-12-10)
 
 

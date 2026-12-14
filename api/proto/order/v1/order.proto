@@ -1,6 +1,6 @@
 // The gRPC API of machinery-order-service (#24). It does what the REST API
 // does (internal/api): the same validation, visibility (ADR 0001),
-// auto-merge rules (ADR 0002) and teardown (ADR 0003). Every call needs a
+// auto-merge rules (ADR 0002), teardown (ADR 0003) and approval (ADR 0007). Every call needs a
 // ZITADEL bearer token in the "authorization" metadata when auth is on;
 // requested_by always comes from the token.
 //
@@ -41,6 +41,15 @@ service OrderService {
   // lists what still exists (as BadRequest field violations), Unavailable
   // when machinery cannot tell whether the XR is gone.
   rpc DismissOrder(DismissOrderRequest) returns (Order);
+  // ApproveOrder approves an order whose pull request is open
+  // (POST /api/v1/orders/{id}/approve, docs/adr/0007-approval.md): the
+  // service merges it once its checks pass. PermissionDenied when the
+  // cluster has no approval rules, no rule matches the caller, or the
+  // caller placed the order; FailedPrecondition outside PROpen.
+  rpc ApproveOrder(ApproveOrderRequest) returns (Order);
+  // RejectOrder rejects it (POST /api/v1/orders/{id}/reject): the pull
+  // request is closed and the order ends Cancelled with the reason.
+  rpc RejectOrder(RejectOrderRequest) returns (Order);
   // ListManagementClusters lists where orders can go
   // (GET /api/v1/management-clusters).
   // ListMessages lists the caller's inbox (GET /api/v1/messages, #73):
@@ -90,6 +99,8 @@ message OrderFilter {
   // all keeps Dismissed orders in a list (and in a watch's initial
   // orders); without it they show only with phase "Dismissed".
   bool all = 4;
+  // approvable keeps the orders in PROpen the caller may approve now.
+  bool approvable = 5;
 }
 
 message ListOrdersRequest {
@@ -148,6 +159,25 @@ message DismissOrderRequest {
   string reason = 3;
 }
 
+message ApproveOrderRequest {
+  string id = 1;
+  // comment goes into the history and the pull request comment (at most
+  // 500 characters).
+  string comment = 2;
+  // resource_version, when set, must still be the order's (Aborted
+  // otherwise).
+  string resource_version = 3;
+}
+
+message RejectOrderRequest {
+  string id = 1;
+  // reason is required (at most 500 characters).
+  string reason = 2;
+  // resource_version, when set, must still be the order's (Aborted
+  // otherwise).
+  string resource_version = 3;
+}
+
 message ListManagementClustersRequest {}
 
 message ListManagementClustersResponse {
@@ -179,6 +209,17 @@ message ManagementCluster {
   int32 placement_priority = 12;
   // open: the calling identity may order here.
   bool open = 13;
+  // approval_rules lists who may approve or reject orders through the API
+  // (docs/adr/0007-approval.md); empty: approval through the API is off.
+  repeated ApprovalRule approval_rules = 14;
+  string approval_method = 15;
+}
+
+message ApprovalRule {
+  string name = 1;
+  repeated string users = 2;
+  repeated string groups = 3;
+  repeated string templates = 4;
 }
 
 message ListTemplatesRequest {}
@@ -276,6 +317,19 @@ message Order {
   // usage is how to use what the order built (#72), set while it is Ready
   // (GET /api/v1/orders/{id}/usage).
   Usage usage = 23;
+  // decision is an approval or rejection through the API, if any.
+  Decision decision = 24;
+}
+
+message Decision {
+  // decision is Approved or Rejected.
+  string decision = 1;
+  string by = 2;
+  google.protobuf.Timestamp at = 3;
+  string rule = 4;
+  // comment is the approver's comment or the rejection's reason.
+  string comment = 5;
+  string commit_sha = 6;
 }
 
 message ListMessagesRequest {
@@ -376,6 +430,8 @@ message PhaseTransition {
   string phase = 1;
   google.protobuf.Timestamp time = 2;
   string message = 3;
+  // event is AwaitingApproval, Approved or Rejected, else empty.
+  string event = 4;
 }
 
 message Condition {
