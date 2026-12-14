@@ -55,7 +55,7 @@ on the base branch.
 | `TeardownPROpen` | teardown requested, `delete-claim/<xr>` pull request open (`status.teardown`); closed unmerged = withdrawn, back to the phase before |
 | `TearingDown` | teardown merged; waiting until `delete-claim-xr.yaml` deleted the XR. A failed `Delete-XR` check shows in condition `Teardown` with the retry command |
 | `Deleted` | machinery no longer sees the XR. After a teardown this is final; otherwise (the XR was Ready and got lost) the order follows it again should it come back. `status.live` keeps the last address and info, `lastSeenAt` says when |
-| `Cancelled` | cancelled before the merge, or the PR was closed unmerged |
+| `Cancelled` | cancelled before the merge, rejected through the API ([Approval](#approval)), or the PR was closed unmerged |
 | `Failed` | cannot go on as is: invalid parameters, a taken name or branch, cordoned cluster. A cluster that is **not ready** does not fail an order: it waits in `Ordered`/`Placed` with the reason in `status.message` |
 | `Dismissed` | a `Failed` or `Cancelled` order of which nothing is left, closed by a person (`POST /api/v1/orders/{id}/dismiss`). Final; the CR and its history stay (who, when, why in `status.history`). Not an error, and left out of the default lists |
 
@@ -64,20 +64,22 @@ on the base branch.
 | Method | Path | |
 |---|---|---|
 | `POST` | `/api/v1/orders` | `{"template", "managementCluster", "parameters", "reason", "autoMerge"}` → 201 Order, already `Ordered` with a message on what follows, `Location` header. Without `managementCluster` the service places the order ([Placement](#placement)): `spec.placement.placedBy: service`, 409 when no cluster takes it for the caller. 403 when a caller who is no admin names a cluster not open to it (`orderRoles`). 400 with `fields` when claim-machinery-api rejects parameters, 400 with the valid names for an unknown cluster, 409 for a cordoned or not ready cluster, 400 (field `managementCluster`) when the cluster does not offer the rendered XR's kind/version, 403 when `autoMerge` matches no rule of the cluster |
-| `GET` | `/api/v1/orders` | `?mine=true`, `?phase=`, `?cluster=`, `?all=true`; without the rendered files. Only the orders the caller may see (below). `Dismissed` orders only with `?phase=Dismissed` or `?all=true` |
-| `GET` | `/api/v1/orders/watch` | Server-Sent Events, `event: order`, same filters and visibility; an order turning `Dismissed` is sent once more (so a client drops it) |
+| `GET` | `/api/v1/orders` | `?mine=true`, `?phase=`, `?cluster=`, `?all=true`, `?approvable=true` (the `PROpen` orders the caller may approve now, [Approval](#approval)); without the rendered files. Only the orders the caller may see (below). `Dismissed` orders only with `?phase=Dismissed` or `?all=true` |
+| `GET` | `/api/v1/orders/watch` | Server-Sent Events, `event: order` with `{"type", "order"}`, same filters and visibility; an order turning `Dismissed` is sent once more (so a client drops it). The options of gRPC `WatchOrders`: `?order_id=` follows one order (404 before the stream when the caller may not see it, like `GET /api/v1/orders/{id}`); `?until_phases=PROpen,Ready` (with `order_id`, known phases, 400 otherwise) ends the stream after the event in which the order reaches one of them, and `Cancelled`, `Failed`, `Dismissed` and deletion always end a watch on `order_id`; an order already there is sent once and the stream ends. `?send_initial=true` sends the matching orders as they are now (`ADDED`; the list leaves `Dismissed` out), then type `SYNCED` (`"order": null`), then the changes; `?resource_version=` with it sends only the orders changed after it |
 | `GET` | `/api/v1/orders/{id}` | one order with its files; 404 when the caller may not see it |
 | `POST` | `/api/v1/orders/{id}/cancel` | `{"resourceVersion"}` optional: 409 when the order moved. Only before the merge, by whoever may see it |
+| `POST` | `/api/v1/orders/{id}/approve` | `{"comment", "resourceVersion"}` → 202: the service merges the pull request once its checks pass ([Approval](#approval)). Only in `PROpen` and once (409); 403 when the cluster has no `spec.approval.rules`, no rule matches the caller, or the caller placed the order (or is its owner) |
+| `POST` | `/api/v1/orders/{id}/reject` | `{"reason", "resourceVersion"}` → 202, `reason` required: the service closes the pull request with a comment, the order ends `Cancelled`. Only in `PROpen` (409); 403 without approval rules or a matching rule; the orderer may always reject their own order |
 | `POST` | `/api/v1/orders/{id}/teardown` | `{"reason", "autoMerge", "resourceVersion"}` → 202. Only merged orders, by whoever may see them; 409 before the merge, while a teardown runs or after one completed; 403 when `autoMerge` is asked by someone other than the orderer or matches no rule with `actions: [teardown]` |
 | `POST` | `/api/v1/orders/{id}/dismiss` | `{"reason", "resourceVersion"}` optional → 200 Order in `Dismissed` (again 200 when it is already). Only `Failed` or `Cancelled` orders (409 otherwise), by whoever may see them. The service checks first that nothing of the order is left and answers 409 with what still exists, also in `fields` (`file:<path>`, `branch:<name>`, `pullRequest:<n>`, `xr:<kind>/[<namespace>/]<name>`): only what belongs to this order counts, so a later order of the same name does not block. A file of the order (`status.files`, the rendered files) on the base branch counts when one of its documents carries this order's `stuttgart-things.com/order-id` annotation, or when it carries no order-id at all or cannot be parsed; a file with only other orders' ids does not. A branch recorded in `status.delivery` or `status.teardown.delivery`, or of the name the service would have given it (also when nothing was recorded), counts when its head commit carries this order's `Order-Id:` trailer or none; another order's trailer does not. An open pull request counts with one of those own branches or with a number the order recorded. Its XR (`status.xrRef`), as machinery on the cluster sees it, counts when its `stuttgart-things.com/order-id` label is this order's or missing (also what a machinery before v1.20.0 reports); an XR of the name labelled for another order does not. 503 when machinery cannot be asked or the cluster has none (the XR is not known to be gone), 409 when the ManagementCluster is gone, 501 without GitHub access configured. Fail-safe: an order with an XR that cannot be verified (its cluster has no machinery, or its ManagementCluster was deleted) stays undismissable |
 | `POST` | `/api/v1/recover` | `{"managementCluster", "dryRun"}` (no cluster = all) → 200 `{"results": [{"managementCluster", "existing", "recovered", "skipped"}]}`. Admins only (403). Rebuilds the Orders whose CRs are gone from the order files on the base branch: same order ID, `requested-by` (else `adopted-by`) and `owner` from the file, files and pull request from the `Order-Id:` commit, phase `Recovered`. Open pull requests with an `Order-Id:` trailer are picked up too: an unmerged order starts in `PROpen`, an order with an open `delete-claim/...` PR in `TeardownPROpen`. `dryRun` creates nothing ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `POST` | `/api/v1/adopt` | `{"managementCluster", "path", "owner", "template", "parameters", "reason", "dryRun"}` → 201 (dry run 200) `{"orderID", "path", "kind", "name", "scope", "template", "owner", "added"}`. Admins only, and only where the cluster opens it: `spec.adoptKinds` (empty = off, 403) and a file in `spec.adoptPaths`. Takes over the hand-written XR in `path` as an order: a pull request `adopt/<xr>` adds only the `order-id` label and annotation, the `template` and `adopted-by` annotations and, when the file names none, `owner` (then required in the request). `template` optional (checked: its rendered XR must be of the XR's kind), else `adopted:<Kind>`. Refused: `spec.adoptExclude` of the cluster (403), a kind outside `allowedKinds`, an XR with an order-id already (409), a file in the orders directory ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `GET` | `/api/v1/templates` | `{"kind": "TemplateList", "items": [...]}`: the templates the caller may order, each with `managementClusters` and `placement` ([Template catalog](#template-catalog)). 401 without a bearer token |
 | `GET` | `/api/v1/templates/{name}` | one template's effective schema for the caller plus `managementClusters` and `placement`. claim-machinery-api's 4xx as it is; 404 when the caller may not order it (`mayOrder: false`) or no management cluster takes it |
-| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge", "allowedKinds", "orderRoles", "placementPriority", "open"}]}`: where orders can go, whether the cluster is healthy, what it can build, who may auto-merge what, and whether the caller may order there (`open`, [Placement](#placement)) |
+| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge", "approval", "allowedKinds", "orderRoles", "placementPriority", "open"}]}`: where orders can go, whether the cluster is healthy, what it can build, who may auto-merge what, and whether the caller may order there (`open`, [Placement](#placement)) |
 | `GET` | `/ui/` | **My orders**, live through SSE |
 | `GET` | `/ui/?scope=all` | **All orders** (admins) or **All I may see** (own + the teams', ADR 0001), with orderer and group; `group=<group>` (or `-` for none) keeps one group, `sort=group` groups the rows. Group = the order's `owner`, else the orderer's groups at order time |
-| `GET` | `/ui/orders/{id}` | **Order detail**: timeline, files, PR/commit, order ID, Cancel, Tear down (a human merges), Dismiss (`Failed`/`Cancelled`). Each action shows a refusal (4xx/5xx) with its reason in the form. The lists leave `Dismissed` orders out |
+| `GET` | `/ui/orders/{id}` | **Order detail**: timeline, files, PR/commit, order ID, Cancel, Approve/Reject (only for callers who may), Tear down (a human merges), Dismiss (`Failed`/`Cancelled`). Each action shows a refusal (4xx/5xx) with its reason in the form. The lists leave `Dismissed` orders out |
 | `GET` | `/ui/manifest.json` | sthings-portal manifest (no login): title `Orders`, one fragment |
 | `GET` | `/ui/fragment/orders` | Portal overview fragment: the caller's orders open/ready/failed and the newest five, linked to their detail |
 | `GET` | `/health`, `/ready`, `/version` | |
@@ -208,15 +210,17 @@ go, so it can show that instead of a cluster picker.
 `order.v1.OrderService` ([`api/proto/order/v1/order.proto`](api/proto/order/v1/order.proto))
 on its own port, `GRPC_PORT` (default `9090`), on every replica. It calls the
 same service layer as REST: validation and rendering with the caller's token,
-visibility (ADR 0001), auto-merge rules (ADR 0002), teardown (ADR 0003).
+visibility (ADR 0001), auto-merge rules (ADR 0002), teardown (ADR 0003),
+approval (ADR 0007).
 
 | RPC | REST |
 |---|---|
 | `CreateOrder` | `POST /api/v1/orders` |
 | `GetOrder` | `GET /api/v1/orders/{id}` (with the rendered files) |
-| `ListOrders` | `GET /api/v1/orders` (`filter.mine`, `.phase`, `.cluster`, `.all`) |
-| `WatchOrders` (server stream) | `GET /api/v1/orders/watch`; `send_initial` sends the current orders and `SYNCED` first, `resource_version` resumes (orders changed after it); `order_id` + `until_phases` follows one order and ends there (Cancelled/Failed/Dismissed/deleted always end it); the initial orders leave `Dismissed` out like the list |
+| `ListOrders` | `GET /api/v1/orders` (`filter.mine`, `.phase`, `.cluster`, `.all`, `.approvable`) |
+| `WatchOrders` (server stream) | `GET /api/v1/orders/watch` (same options as query parameters, one implementation: `api.Server.Watch`); `send_initial` sends the current orders and `SYNCED` first, `resource_version` resumes (orders changed after it); `order_id` + `until_phases` follows one order and ends there (Cancelled/Failed/Dismissed/deleted always end it); the initial orders leave `Dismissed` out like the list |
 | `CancelOrder`, `TeardownOrder`, `DismissOrder` | `POST /api/v1/orders/{id}/cancel`, `/teardown`, `/dismiss` |
+| `ApproveOrder`, `RejectOrder` | `POST /api/v1/orders/{id}/approve`, `/reject` |
 | `ListManagementClusters` | `GET /api/v1/management-clusters` |
 | `ListTemplates`, `GetTemplate` | `GET /api/v1/templates`, `/api/v1/templates/{name}`: the template as a `google.protobuf.Struct`, the clusters typed (`management_clusters`), `placement` (`management_cluster`, `reason`) |
 
@@ -256,8 +260,11 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   intake when the order asked for auto-merge and a rule allowed it;
   `expiresAt` when the rule has a `maxLifetime`) and
   `teardown.{attempt, requestedBy, requestedAt, reason, autoMerge.rule}` (set
-  by the teardown endpoint).
-  Template, placement, rendered and autoMerge are immutable.
+  by the teardown endpoint) and `decision.{decision, by, at, rule, comment,
+  commitSHA}` (set by approve/reject, [Approval](#approval)).
+  Template, placement, rendered and autoMerge are immutable; a decision too,
+  except that an approval may be followed by a rejection. History entries
+  may carry an `event` (`AwaitingApproval`, `Approved`, `Rejected`).
 - **ManagementCluster** (cluster-scoped): `gitops.{repository, baseBranch,
   ordersPath}` (an order's XR file is `<ordersPath>/<name>-<kind>.yaml`,
   kind = the template's `spec.xr` kind in lower case, e.g.
@@ -275,6 +282,7 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   `flux.{name, namespace, kind, revisionField}`,
   `autoMerge.{method, rules[].{name, users, groups, templates, parameters, parameterPrefixes, actions, maxLifetime}}`
   (`actions`: `order`, `teardown`; empty = `[order]`; `maxLifetime` needs `teardown`),
+  `approval.{method, rules[].{name, users, groups, templates}}` ([Approval](#approval)),
   `cordoned`, `allowedKinds` (below), `orderRoles` and `placementPriority` ([Placement](#placement)), `adoptKinds` (kinds `POST /api/v1/adopt` may take; empty = adopt off), `adoptPaths` (directories of the hand-written XRs: adopt takes files from there, recovery reads them too), `adoptExclude` (XR names adopt refuses), ADR 0004. Status: the health conditions below,
   `checkedAt`, `observedGeneration`, `capabilities` (below).
 
@@ -388,8 +396,10 @@ GitOps repository; for auto-merge also `checks: read` and `statuses: read`.
 The service pitches one homerun2 message per phase change that needs the
 recipient (#72): `PROpen` (please review and merge PR #n; with auto-merge,
 that the service merges it), `Ready` (cluster, address), `Failed` (the
-reason), `TeardownPROpen` and `Deleted`. Other phases and notes within a
-phase send nothing. The recipient (`assigneename`) is the order's owner
+reason), `TeardownPROpen` and `Deleted`, and the approval events
+([Approval](#approval)): awaiting approval, approved, rejected (with the
+reason), tagged `approval`. Other phases and notes within a phase send
+nothing. The recipient (`assigneename`) is the order's owner
 (`user:…` or `group:…`), else the orderer. Each message goes out once,
 after the status update that records the phase; sending is best effort (a
 failed pitch is logged, not retried). An Order rebuilt by recovery does not
@@ -460,7 +470,7 @@ spec:
 
 | Key | What |
 |---|---|
-| `.order` | `id`, `template`, `requestedBy`, `owner`, `readySince` |
+| `.order` | `id`, `template`, `requestedBy`, `owner`, `ownerKind`, `ownerName` (the owner ref split, e.g. `user` and `mcfly` from `user:default/mcfly`; text/template has no string functions), `readySince` |
 | `.params` | the rendered parameters |
 | `.xr` | `apiVersion`, `kind`, `name`, `namespace` |
 | `.live` | `found`, `ready`, `statusMessage`, `address`, `info.<field>` |
@@ -545,6 +555,35 @@ is reached the service cancels the order (before the merge) or tears it down
 itself (after it, reason `expired: …`, auto-merged under the rule). So test VMs
 whose runner died do not stay on shared hardware. Decision and limits:
 [ADR 0002](docs/adr/0002-auto-merge.md).
+
+## Approval
+
+On a cluster with approval rules, someone other than the orderer can approve
+or reject an open order through the API (Backstage, claims, the UI) instead
+of merging or closing its pull request in GitHub:
+
+```yaml
+spec:
+  approval:
+    method: squash                          # optional; default autoMerge.method, else merge
+    rules:
+      - name: platform
+        groups: [group:default/platform]    # or users: [user:default/<name>]
+        templates: []                       # empty = any
+```
+
+`POST /api/v1/orders/{id}/approve` records the approver from the token in
+`spec.decision`. The service comments on the pull request, notes it in the
+history, and merges it the way auto-merge does: once the checks on the head
+commit pass, pinned to the head SHA, with the cluster's method. It merges only
+while the head is still the commit that was approved (otherwise condition
+`Approval` = `HeadMoved` and a human decides). `POST …/reject` with a `reason`
+closes the pull request with a comment and cancels the order. The orderer, and
+an owner who is the caller, never approve their own order (403). The orderer
+may reject it. An approver must also be able to see the order (ADR 0001).
+Without `spec.approval` both endpoints answer 403 and nothing else changes. The
+merge is the GitHub App's, as for auto-merge. Decision, alternatives and limits:
+[ADR 0007](docs/adr/0007-approval.md).
 
 ## Deployment
 

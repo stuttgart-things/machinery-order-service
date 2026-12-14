@@ -2,11 +2,16 @@
 //
 //	POST /api/v1/orders                 order (201), rendered with the caller's token; without
 //	                                    managementCluster the service places it (ADR 0005)
-//	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true);
-//	                                    Dismissed only with phase=Dismissed or all=true
-//	GET  /api/v1/orders/watch           Server-Sent Events of order changes
+//	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true,
+//	                                    ?approvable=true); Dismissed only with
+//	                                    phase=Dismissed or all=true
+//	GET  /api/v1/orders/watch           Server-Sent Events of order changes (list filters;
+//	                                    ?order_id=, ?until_phases=A,B, ?send_initial=true,
+//	                                    ?resource_version= as gRPC WatchOrders, #90)
 //	GET  /api/v1/orders/{id}            one order
 //	POST /api/v1/orders/{id}/cancel     cancel before the merge
+//	POST /api/v1/orders/{id}/approve    approve the open pull request: the service merges it (ADR 0007)
+//	POST /api/v1/orders/{id}/reject     reject it: the pull request is closed, the order Cancelled
 //	POST /api/v1/orders/{id}/teardown   remove what a merged order built (ADR 0003)
 //	POST /api/v1/orders/{id}/dismiss    close a Failed/Cancelled order with nothing left
 //	POST /api/v1/recover                rebuild lost Orders from git, admins (ADR 0004)
@@ -157,6 +162,8 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET "+p+"/api/v1/orders/{id}", s.get)
 		mux.HandleFunc("GET "+p+"/api/v1/orders/{id}/usage", s.usage)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/cancel", s.cancel)
+		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/approve", s.approve)
+		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/reject", s.reject)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/teardown", s.teardown)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/dismiss", s.dismiss)
 		mux.HandleFunc("GET "+p+"/api/v1/messages", s.listMessages)
@@ -820,6 +827,9 @@ type Filter struct {
 	// All keeps Dismissed orders in a list; without it a list shows them
 	// only when Phase asks for Dismissed.
 	All bool
+	// Approvable, when set, keeps the orders the caller may approve now
+	// (?approvable=true, Server.Approvable).
+	Approvable func(*v1alpha1.Order) bool
 }
 
 // Listed reports whether a list shows o: it passes the filter, and it is
@@ -843,6 +853,7 @@ func (f Filter) Left(e Event) bool {
 // Match reports whether o passes the filter.
 func (f Filter) Match(o *v1alpha1.Order) bool {
 	return (f.Visible == nil || f.Visible(o)) &&
+		(f.Approvable == nil || f.Approvable(o)) &&
 		(f.RequestedBy == "" || o.Spec.RequestedBy == f.RequestedBy) &&
 		(f.Phase == "" || string(o.Status.Phase) == f.Phase) &&
 		(f.Cluster == "" || o.Spec.Placement.ManagementCluster == f.Cluster) &&
@@ -858,6 +869,14 @@ func (s *Server) filter(w http.ResponseWriter, r *http.Request, c *Caller) (Filt
 			return f, false
 		}
 		f.RequestedBy = c.Ref
+	}
+	if q.Get("approvable") == "true" {
+		a, err := s.Approvable(r.Context(), c)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return f, false
+		}
+		f.Approvable = a
 	}
 	return f, true
 }
@@ -1030,23 +1049,69 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 // Stream writes order events as Server-Sent Events until the client leaves.
 // render turns an event into the data line(s); nil sends the order as JSON.
 func (s *Server) Stream(w http.ResponseWriter, r *http.Request, f Filter, name string, renderEvent func(Event) (string, bool)) {
+	s.StreamWatch(w, r, nil, f, WatchOptions{}, name, renderEvent)
+}
+
+// StreamWatch is Stream with the watch options (#90) for caller c (nil
+// only without opts.OrderID). It answers 404 before the stream for an
+// OrderID the caller may not see, and ends the stream where the watch ends.
+func (s *Server) StreamWatch(w http.ResponseWriter, r *http.Request, c *Caller, f Filter, opts WatchOptions, name string, renderEvent func(Event) (string, bool)) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	if s.Hub == nil {
-		writeError(w, http.StatusServiceUnavailable, "watch unavailable")
+	wt, err := s.Watch(r.Context(), c, f, opts)
+	switch {
+	case errors.Is(err, ErrWatchUnavailable):
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	case errors.Is(err, ErrOrderNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	ch, cancel := s.Hub.Subscribe()
-	defer cancel()
+	defer wt.Close()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprint(w, ": watching orders\n\n")
 	flusher.Flush()
+	write := func(e Event) {
+		var data string
+		if renderEvent != nil {
+			d, ok := renderEvent(e)
+			if !ok {
+				return
+			}
+			data = d
+		} else {
+			out := Event{Type: e.Type}
+			if e.Order != nil {
+				out.Order = summary(e.Order)
+			}
+			raw, err := json.Marshal(out)
+			if err != nil {
+				return
+			}
+			data = string(raw)
+		}
+		_, _ = fmt.Fprintf(w, "event: %s\n", name)
+		for _, line := range strings.Split(data, "\n") {
+			_, _ = fmt.Fprintf(w, "data: %s\n", line)
+		}
+		_, _ = fmt.Fprint(w, "\n")
+		flusher.Flush()
+	}
+	for _, e := range wt.Initial() {
+		write(e)
+	}
+	if wt.Ended() {
+		return
+	}
 	keepalive := time.NewTicker(25 * time.Second)
 	defer keepalive.Stop()
 	for {
@@ -1056,38 +1121,17 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request, f Filter, name s
 		case <-keepalive.C:
 			_, _ = fmt.Fprint(w, ": keepalive\n\n")
 			flusher.Flush()
-		case e, ok := <-ch:
+		case e, ok := <-wt.Events():
 			if !ok {
 				return
 			}
-			e.Order = ForAudience(e.Order, f.Platform)
-			if !f.Match(e.Order) {
-				if !f.Left(e) {
-					continue
-				}
-				// it left the caller's view (#50: owner taken away)
-				e = Event{Type: "DELETED", Order: e.Order}
+			e, send, end := wt.Next(e)
+			if send {
+				write(e)
 			}
-			var data string
-			if renderEvent != nil {
-				d, ok := renderEvent(e)
-				if !ok {
-					continue
-				}
-				data = d
-			} else {
-				raw, err := json.Marshal(Event{Type: e.Type, Order: summary(e.Order)})
-				if err != nil {
-					continue
-				}
-				data = string(raw)
+			if end {
+				return
 			}
-			_, _ = fmt.Fprintf(w, "event: %s\n", name)
-			for _, line := range strings.Split(data, "\n") {
-				_, _ = fmt.Fprintf(w, "data: %s\n", line)
-			}
-			_, _ = fmt.Fprint(w, "\n")
-			flusher.Flush()
 		}
 	}
 }
@@ -1101,7 +1145,12 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.Stream(w, r, f, "order", nil)
+	opts, err := watchOptions(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.StreamWatch(w, r, c, f, opts, "order", nil)
 }
 
 // ClusterInfo is one entry of GET /api/v1/management-clusters: what an
@@ -1115,6 +1164,9 @@ type ClusterInfo struct {
 	OrdersPath string `json:"ordersPath,omitempty"`
 	// AutoMerge lists who may order with autoMerge, and what.
 	AutoMerge *v1alpha1.AutoMerge `json:"autoMerge,omitempty"`
+	// Approval lists who may approve or reject orders through the API
+	// (docs/adr/0007-approval.md).
+	Approval *v1alpha1.Approval `json:"approval,omitempty"`
 	// Ready is True, False or Unknown (no machinery, not checked yet, or
 	// the last check is stale). False refuses orders like cordoned (#31).
 	Ready        string `json:"ready"`
@@ -1154,8 +1206,8 @@ func (s *Server) Clusters(ctx context.Context, c *Caller) ([]ClusterInfo, error)
 		out = append(out, ClusterInfo{
 			Name: mc.Name, Lab: mc.Spec.Lab, Cordoned: mc.Spec.Cordoned,
 			Repository: mc.Spec.GitOps.Repository, OrdersPath: mc.Spec.GitOps.OrdersPath,
-			AutoMerge: mc.Spec.AutoMerge,
-			Ready:     string(ready), ReadyMessage: msg,
+			AutoMerge: mc.Spec.AutoMerge, Approval: mc.Spec.Approval,
+			Ready: string(ready), ReadyMessage: msg,
 			Conditions: mc.Status.Conditions, CheckedAt: mc.Status.CheckedAt,
 			AllowedKinds: mc.Spec.AllowedKinds,
 			OrderRoles:   mc.Spec.OrderRoles, PlacementPriority: mc.Spec.PlacementPriority, Open: open(mc),

@@ -157,9 +157,18 @@ func IsUnavailable(err error) bool {
 // RetryDelay: a cold first render can outlast the gateway's timeout and
 // the next one is warm (machinery-order-service#44).
 func (c *Client) Render(ctx context.Context, template string, params map[string]any, callerToken string) (string, error) {
-	out, err := c.render(ctx, template, params, callerToken)
+	out, _, err := c.RenderEffective(ctx, template, params, callerToken)
+	return out, err
+}
+
+// RenderEffective is Render plus the parameters the template was rendered
+// with (claim-machinery-api's answer field parameters, v0.52.0+: params
+// plus the caller's profile and the template's defaults). nil when the API
+// does not send them.
+func (c *Client) RenderEffective(ctx context.Context, template string, params map[string]any, callerToken string) (string, map[string]any, error) {
+	out, eff, err := c.render(ctx, template, params, callerToken)
 	if !IsUnavailable(err) || c.RetryDelay < 0 {
-		return out, err
+		return out, eff, err
 	}
 	delay := c.RetryDelay
 	if delay == 0 {
@@ -167,28 +176,28 @@ func (c *Client) Render(ctx context.Context, template string, params map[string]
 	}
 	select {
 	case <-ctx.Done():
-		return "", err
+		return "", nil, err
 	case <-time.After(delay):
 	}
 	return c.render(ctx, template, params, callerToken)
 }
 
-func (c *Client) render(ctx context.Context, template string, params map[string]any, callerToken string) (string, error) {
+func (c *Client) render(ctx context.Context, template string, params map[string]any, callerToken string) (string, map[string]any, error) {
 	body, err := json.Marshal(map[string]any{"parameters": params})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	u := c.BaseURL + "/api/v1/claim-templates/" + url.PathEscape(template) + "/order"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	token := callerToken
 	if token == "" && c.Service != nil {
 		if token, err = c.Service(ctx); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	if token != "" {
@@ -200,26 +209,27 @@ func (c *Client) render(ctx context.Context, template string, params map[string]
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("claim-machinery-api: %w", err)
+		return "", nil, fmt.Errorf("claim-machinery-api: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return "", fmt.Errorf("claim-machinery-api: reading the answer: %w", err)
+		return "", nil, fmt.Errorf("claim-machinery-api: reading the answer: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
-		return "", apiError(resp.StatusCode, raw)
+		return "", nil, apiError(resp.StatusCode, raw)
 	}
 	var out struct {
-		Rendered string `json:"rendered"`
+		Rendered   string         `json:"rendered"`
+		Parameters map[string]any `json:"parameters"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", fmt.Errorf("claim-machinery-api: decoding the answer: %w", err)
+		return "", nil, fmt.Errorf("claim-machinery-api: decoding the answer: %w", err)
 	}
 	if strings.TrimSpace(out.Rendered) == "" {
-		return "", errors.New("claim-machinery-api rendered nothing")
+		return "", nil, errors.New("claim-machinery-api rendered nothing")
 	}
-	return out.Rendered, nil
+	return out.Rendered, out.Parameters, nil
 }
 
 // XRType is the XR a template declares it renders (spec.xr): every order of

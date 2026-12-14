@@ -67,6 +67,14 @@ const (
 	PhaseDismissed Phase = "Dismissed"
 )
 
+// Phases are all phases, in the order of the Enum marker above (a test
+// keeps them in step).
+var Phases = []Phase{
+	PhaseOrdered, PhasePlaced, PhasePROpen, PhaseMerged, PhaseApplied,
+	PhaseRecovered, PhaseBuilding, PhaseReady, PhaseTeardownPROpen,
+	PhaseTearingDown, PhaseDeleted, PhaseCancelled, PhaseFailed, PhaseDismissed,
+}
+
 // Terminal reports whether nothing moves an order out of the phase any more.
 func (p Phase) Terminal() bool {
 	return p == PhaseCancelled || p == PhaseFailed || p == PhaseDismissed
@@ -123,12 +131,13 @@ type Placement struct {
 	InfraTarget string `json:"infraTarget,omitempty"`
 }
 
-// OrderSpec is what was ordered. Only Cancel and Teardown change after the
-// intake.
+// OrderSpec is what was ordered. Only Cancel, Teardown and Decision change
+// after the intake.
 //
 // +kubebuilder:validation:XValidation:rule="self.template == oldSelf.template && self.placement == oldSelf.placement",message="template and placement are immutable"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.rendered) || (has(self.rendered) && self.rendered == oldSelf.rendered)",message="rendered is immutable once set"
 // +kubebuilder:validation:XValidation:rule="has(self.autoMerge) == has(oldSelf.autoMerge) && (!has(self.autoMerge) || self.autoMerge == oldSelf.autoMerge)",message="autoMerge is immutable"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.decision) || (has(self.decision) && (self.decision == oldSelf.decision || (oldSelf.decision.decision == 'Approved' && self.decision.decision == 'Rejected')))",message="decision is immutable once set; only an approval may be followed by a rejection"
 type OrderSpec struct {
 	// Template is the claim-machinery-api ClaimTemplate to render.
 	// +kubebuilder:validation:MinLength=1
@@ -181,6 +190,13 @@ type OrderSpec struct {
 	// POST /api/v1/orders/{id}/teardown; a new request raises Attempt.
 	// +optional
 	Teardown *TeardownRequest `json:"teardown,omitempty"`
+	// Decision is an approval or rejection through the API while the pull
+	// request is open (POST /api/v1/orders/{id}/approve|reject,
+	// docs/adr/0007-approval.md). Approved: the service merges the pull
+	// request once its checks pass; Rejected: it closes it and the order
+	// ends Cancelled.
+	// +optional
+	Decision *OrderDecision `json:"decision,omitempty"`
 	// Recovered is set when the Order was rebuilt from git instead of
 	// ordered (POST /api/v1/recover, docs/adr/0004-recover-adopt.md):
 	// spec.rendered holds the files as they are on the base branch, and the
@@ -255,6 +271,36 @@ type RecoveredFrom struct {
 	By string `json:"by,omitempty"`
 	// At is when the Order was recovered.
 	At metav1.Time `json:"at"`
+}
+
+// Decisions of OrderDecision.
+const (
+	DecisionApproved = "Approved"
+	DecisionRejected = "Rejected"
+)
+
+// OrderDecision is who approved or rejected an order's pull request
+// through the API, and why.
+type OrderDecision struct {
+	// +kubebuilder:validation:Enum=Approved;Rejected
+	Decision string `json:"decision"`
+	// By is the approver or rejecter (user:default/<name>), from the token.
+	By string      `json:"by"`
+	At metav1.Time `json:"at"`
+	// Rule is the ManagementCluster's approval rule that allowed it; empty
+	// when the orderer rejected their own order.
+	// +optional
+	Rule string `json:"rule,omitempty"`
+	// Comment is the approver's comment or the rejection's reason.
+	// +optional
+	// +kubebuilder:validation:MaxLength=500
+	Comment string `json:"comment,omitempty"`
+	// CommitSHA is the order's commit (status.delivery.commitSHA) when it
+	// was approved: the service merges only while the pull request's head
+	// is this commit, so nothing pushed after the approval is merged
+	// unseen.
+	// +optional
+	CommitSHA string `json:"commitSHA,omitempty"`
 }
 
 // TeardownRequest is one request to tear an order down.
@@ -365,6 +411,17 @@ type Rendered struct {
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:validation:Type=object
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
+	// EffectiveParameters are the parameters the template was rendered
+	// with, as claim-machinery-api answered them (v0.52.0+): Parameters
+	// plus what the orderer's profile and the template filled in
+	// (defaults, fixed and hidden values). The usage text reads them over
+	// Parameters, so a profile default that differs from the template's
+	// is described as rendered. Empty with an older claim-machinery-api.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	EffectiveParameters *runtime.RawExtension `json:"effectiveParameters,omitempty"`
 	// Files are the files the order writes, in render order.
 	Files []RenderedFile `json:"files"`
 	// RenderedAt is when it was rendered.
@@ -498,11 +555,27 @@ type LiveStatus struct {
 	LastSeenAt *metav1.Time `json:"lastSeenAt,omitempty"`
 }
 
+// Events of a timeline entry (PhaseTransition.Event).
+const (
+	// EventAwaitingApproval: the pull request is open on a cluster with
+	// spec.approval; it waits for an approval (docs/adr/0007-approval.md).
+	EventAwaitingApproval = "AwaitingApproval"
+	// EventApproved: someone approved the order (a note in PROpen).
+	EventApproved = "Approved"
+	// EventRejected: someone rejected the order (the Cancelled entry).
+	EventRejected = "Rejected"
+)
+
 // PhaseTransition is one step of the order's timeline.
 type PhaseTransition struct {
 	Phase   Phase       `json:"phase"`
 	Time    metav1.Time `json:"time"`
 	Message string      `json:"message,omitempty"`
+	// Event names what happened beyond the phase (AwaitingApproval,
+	// Approved, Rejected), so notifications can tell them apart.
+	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected
+	// +optional
+	Event string `json:"event,omitempty"`
 }
 
 // OrderStatus is where the order stands.

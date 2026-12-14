@@ -119,6 +119,61 @@ spec:
                 maxItems: 32
                 type: array
                 x-kubernetes-list-type: set
+              approval:
+                description: |-
+                  Approval lets people approve or reject open orders through the API
+                  (docs/adr/0007-approval.md). Unset: only a merge or close in GitHub
+                  decides.
+                properties:
+                  method:
+                    description: |-
+                      Method is the merge method of an approved order's pull request;
+                      empty = spec.autoMerge.method, else merge.
+                    enum:
+                    - merge
+                    - squash
+                    - rebase
+                    type: string
+                  rules:
+                    description: |-
+                      Rules: an approver must match one of them. The orderer never
+                      approves their own order.
+                    items:
+                      description: |-
+                        ApprovalRule lets some users and groups approve or reject some
+                        templates' orders.
+                      properties:
+                        groups:
+                          description: |-
+                            Groups are the approver's groups (group:default/<name>), from the
+                            token's roles.
+                          items:
+                            type: string
+                          type: array
+                        name:
+                          minLength: 1
+                          type: string
+                        templates:
+                          description: Templates the rule covers; empty = any.
+                          items:
+                            type: string
+                          type: array
+                        users:
+                          description: |-
+                            Users are approvers (user:default/<name>). A rule without users and
+                            groups matches nobody.
+                          items:
+                            type: string
+                          type: array
+                      required:
+                      - name
+                      type: object
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                type: object
               autoMerge:
                 description: |-
                   AutoMerge allows the service to merge some orders' pull requests

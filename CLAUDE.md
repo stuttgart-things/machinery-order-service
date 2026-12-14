@@ -32,12 +32,11 @@ API (`apiRunnable`, every replica).
   deliberate deviation: the claims CLI picks no file name (the template's
   `source_path` default or the caller's), and create-vm (Backstage,
   stuttgart-things) keeps its own; a VM it wrote as `<name>.yaml` still
-  blocks a service order of the same VM through `LegacyPath`. Known gap, the
-  reverse direction: the service guards only against an old `<name>.yaml`.
-  A writer that still uses `<name>.yaml` (create-vm) does not see a merged
-  `<name>-<kind>.yaml`, so the same XR can end up in two files; such a
-  writer must check for `<name>-<kind>.yaml` itself (follow-up tracked
-  internally).
+  blocks a service order of the same VM through `LegacyPath`. The reverse
+  direction (create-vm writing `<name>.yaml` next to a merged
+  `<name>-<kind>.yaml`) is caught by the fleet repo's CI:
+  `hack/check-xr-source-path.py` fails a PR that puts one XR into two files
+  of one cluster's `*-xrs` directories (stuttgart-things#5598).
 - `internal/layout` - copy of claims `internal/layout` (source-path/target-path
   placement, kustomization append); keep both in sync.
 - `internal/render` - claim-machinery-api client; forwards the caller's token,
@@ -54,7 +53,7 @@ API (`apiRunnable`, every replica).
   without `managementCluster`. `internal/api/templates.go`
   serves it (`GET /api/v1/templates[/{name}]`), gRPC `ListTemplates`/`GetTemplate`.
 - `internal/delivery` - GitHub API only (git data API: tree, commit, ref; no
-  clone). Idempotent `Open` recognises its own branch/PR by the `Order-Id:`
+  clone); `Comment` for approve/reject. Idempotent `Open` recognises its own branch/PR by the `Order-Id:`
   commit trailer; `File.Delete` removes a file (teardown). A foreign branch
   whose head is on the base is deleted and recreated (#20). `ConflictError` =
   taken file/branch (order Failed; a teardown only records it).
@@ -84,16 +83,28 @@ API (`apiRunnable`, every replica).
   phase stops moving. Errors that retrying cannot fix end in `Failed`
   (`fail`), others go back to controller-runtime's backoff.
 - `internal/api` - REST + SSE (`Hub`, fed by the Order informer). `Create`,
-  `List`, `Get`, `Cancel`, `Teardown`, `Dismiss`, `Stream` are shared with the
-  UI. `Dismiss` (`dismiss.go`) closes a Failed/Cancelled order as `Dismissed`
+  `List`, `Get`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Stream`
+  are shared with the UI. `Dismiss` (`dismiss.go`) closes a Failed/Cancelled order as `Dismissed`
   after checking itself that nothing of this order is left (files on the base
   branch by order-id annotation, own branches by `Order-Id:` trailer, open
   PRs, the XR machinery finds unless its order-id label is another order's);
   lists hide `Dismissed`
   (`Filter.Listed`) unless `phase=Dismissed`/`all=true`, the watch does not.
+  `watch.go`: `Server.Watch`/`Watcher` (`order_id`, `until_phases`,
+  `send_initial`, `resource_version`, #90) is the one watch of the REST
+  watch (`StreamWatch`, query parameters) and gRPC `WatchOrders`.
+- Approval (#65, ADR 0007): `internal/approval` (ManagementCluster
+  `spec.approval.rules`: `Find`, `Rule`, `Method`, `SelfApproval`),
+  `internal/api/approval.go` (`Approve`, `Reject` → `spec.decision`;
+  `Approvable` for `?approvable=true`; `MayApprove`/`MayReject` for the UI),
+  controller `approval.go` (`decided`: reject = comment, close, `Cancelled`
+  with event `Rejected`; approve = comment, history note with event
+  `Approved`, then `mergeWhenGreen`, the code path shared with auto-merge,
+  only while the PR head is `spec.decision.commitSHA`). `PhaseTransition.event`
+  (`AwaitingApproval`, `Approved`, `Rejected`) drives `notify.Messages`.
 - `internal/grpcapi` - gRPC API (`api/proto/order/v1`, generated code next to
   the .proto, `GRPC_PORT` 9090) on top of `internal/api`'s `Server`
-  (`Identify`, `Create`, `List`, `Cancel`, `Teardown`, `Dismiss`, `Hub`); no rules of
+  (`Identify`, `Create`, `List`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Hub`); no rules of
   its own.
 - `internal/auth` - copy of claim-machinery-api `internal/auth` (same env
   vars); keep in sync.
@@ -127,7 +138,10 @@ API (`apiRunnable`, every replica).
   takes the user parts only. `internal/api/audience.go` (`SeesPlatform`:
   admins and `USAGE_PLATFORM_ROLES`, `ForAudience`, `ForCaller`) drops the
   platform parts at every output (REST, SSE via `Filter.Platform`, gRPC,
-  UI). MC `spec.usageValues` are `.cluster.values`.
+  UI). MC `spec.usageValues` are `.cluster.values`. `.params` = `rendered.parameters`
+  (what the service sent) overlaid with `rendered.effectiveParameters`
+  (claim-machinery-api v0.52.0+ answers the values it rendered with, profile
+  and template defaults included; `render.Client.RenderEffective`).
 - `internal/ghauth` - GitHub App installation token or static token.
 
 ## Deployment and CI

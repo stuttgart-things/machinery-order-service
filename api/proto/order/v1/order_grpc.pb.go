@@ -1,6 +1,6 @@
 // The gRPC API of machinery-order-service (#24). It does what the REST API
 // does (internal/api): the same validation, visibility (ADR 0001),
-// auto-merge rules (ADR 0002) and teardown (ADR 0003). Every call needs a
+// auto-merge rules (ADR 0002), teardown (ADR 0003) and approval (ADR 0007). Every call needs a
 // ZITADEL bearer token in the "authorization" metadata when auth is on;
 // requested_by always comes from the token.
 //
@@ -35,6 +35,8 @@ const (
 	OrderService_CancelOrder_FullMethodName            = "/order.v1.OrderService/CancelOrder"
 	OrderService_TeardownOrder_FullMethodName          = "/order.v1.OrderService/TeardownOrder"
 	OrderService_DismissOrder_FullMethodName           = "/order.v1.OrderService/DismissOrder"
+	OrderService_ApproveOrder_FullMethodName           = "/order.v1.OrderService/ApproveOrder"
+	OrderService_RejectOrder_FullMethodName            = "/order.v1.OrderService/RejectOrder"
 	OrderService_ListMessages_FullMethodName           = "/order.v1.OrderService/ListMessages"
 	OrderService_MarkMessageRead_FullMethodName        = "/order.v1.OrderService/MarkMessageRead"
 	OrderService_ListManagementClusters_FullMethodName = "/order.v1.OrderService/ListManagementClusters"
@@ -71,6 +73,15 @@ type OrderServiceClient interface {
 	// lists what still exists (as BadRequest field violations), Unavailable
 	// when machinery cannot tell whether the XR is gone.
 	DismissOrder(ctx context.Context, in *DismissOrderRequest, opts ...grpc.CallOption) (*Order, error)
+	// ApproveOrder approves an order whose pull request is open
+	// (POST /api/v1/orders/{id}/approve, docs/adr/0007-approval.md): the
+	// service merges it once its checks pass. PermissionDenied when the
+	// cluster has no approval rules, no rule matches the caller, or the
+	// caller placed the order; FailedPrecondition outside PROpen.
+	ApproveOrder(ctx context.Context, in *ApproveOrderRequest, opts ...grpc.CallOption) (*Order, error)
+	// RejectOrder rejects it (POST /api/v1/orders/{id}/reject): the pull
+	// request is closed and the order ends Cancelled with the reason.
+	RejectOrder(ctx context.Context, in *RejectOrderRequest, opts ...grpc.CallOption) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
 	// ListMessages lists the caller's inbox (GET /api/v1/messages, #73):
@@ -180,6 +191,26 @@ func (c *orderServiceClient) DismissOrder(ctx context.Context, in *DismissOrderR
 	return out, nil
 }
 
+func (c *orderServiceClient) ApproveOrder(ctx context.Context, in *ApproveOrderRequest, opts ...grpc.CallOption) (*Order, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Order)
+	err := c.cc.Invoke(ctx, OrderService_ApproveOrder_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orderServiceClient) RejectOrder(ctx context.Context, in *RejectOrderRequest, opts ...grpc.CallOption) (*Order, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Order)
+	err := c.cc.Invoke(ctx, OrderService_RejectOrder_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *orderServiceClient) ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*ListMessagesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListMessagesResponse)
@@ -259,6 +290,15 @@ type OrderServiceServer interface {
 	// lists what still exists (as BadRequest field violations), Unavailable
 	// when machinery cannot tell whether the XR is gone.
 	DismissOrder(context.Context, *DismissOrderRequest) (*Order, error)
+	// ApproveOrder approves an order whose pull request is open
+	// (POST /api/v1/orders/{id}/approve, docs/adr/0007-approval.md): the
+	// service merges it once its checks pass. PermissionDenied when the
+	// cluster has no approval rules, no rule matches the caller, or the
+	// caller placed the order; FailedPrecondition outside PROpen.
+	ApproveOrder(context.Context, *ApproveOrderRequest) (*Order, error)
+	// RejectOrder rejects it (POST /api/v1/orders/{id}/reject): the pull
+	// request is closed and the order ends Cancelled with the reason.
+	RejectOrder(context.Context, *RejectOrderRequest) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
 	// ListMessages lists the caller's inbox (GET /api/v1/messages, #73):
@@ -309,6 +349,12 @@ func (UnimplementedOrderServiceServer) TeardownOrder(context.Context, *TeardownO
 }
 func (UnimplementedOrderServiceServer) DismissOrder(context.Context, *DismissOrderRequest) (*Order, error) {
 	return nil, status.Error(codes.Unimplemented, "method DismissOrder not implemented")
+}
+func (UnimplementedOrderServiceServer) ApproveOrder(context.Context, *ApproveOrderRequest) (*Order, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApproveOrder not implemented")
+}
+func (UnimplementedOrderServiceServer) RejectOrder(context.Context, *RejectOrderRequest) (*Order, error) {
+	return nil, status.Error(codes.Unimplemented, "method RejectOrder not implemented")
 }
 func (UnimplementedOrderServiceServer) ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListMessages not implemented")
@@ -465,6 +511,42 @@ func _OrderService_DismissOrder_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrderService_ApproveOrder_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApproveOrderRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).ApproveOrder(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_ApproveOrder_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).ApproveOrder(ctx, req.(*ApproveOrderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrderService_RejectOrder_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RejectOrderRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).RejectOrder(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_RejectOrder_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).RejectOrder(ctx, req.(*RejectOrderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _OrderService_ListMessages_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListMessagesRequest)
 	if err := dec(in); err != nil {
@@ -585,6 +667,14 @@ var OrderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DismissOrder",
 			Handler:    _OrderService_DismissOrder_Handler,
+		},
+		{
+			MethodName: "ApproveOrder",
+			Handler:    _OrderService_ApproveOrder_Handler,
+		},
+		{
+			MethodName: "RejectOrder",
+			Handler:    _OrderService_RejectOrder_Handler,
 		},
 		{
 			MethodName: "ListMessages",

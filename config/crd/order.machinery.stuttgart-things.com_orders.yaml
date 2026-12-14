@@ -67,8 +67,8 @@ spec:
             type: object
           spec:
             description: |-
-              OrderSpec is what was ordered. Only Cancel and Teardown change after the
-              intake.
+              OrderSpec is what was ordered. Only Cancel, Teardown and Decision change
+              after the intake.
             properties:
               adopted:
                 description: |-
@@ -133,6 +133,48 @@ spec:
                   closed and the order ends Cancelled; after the merge it is refused
                   (spec.teardown removes a merged order, docs/adr/0003-teardown.md).
                 type: boolean
+              decision:
+                description: |-
+                  Decision is an approval or rejection through the API while the pull
+                  request is open (POST /api/v1/orders/{id}/approve|reject,
+                  docs/adr/0007-approval.md). Approved: the service merges the pull
+                  request once its checks pass; Rejected: it closes it and the order
+                  ends Cancelled.
+                properties:
+                  at:
+                    format: date-time
+                    type: string
+                  by:
+                    description: By is the approver or rejecter (user:default/<name>),
+                      from the token.
+                    type: string
+                  comment:
+                    description: Comment is the approver's comment or the rejection's
+                      reason.
+                    maxLength: 500
+                    type: string
+                  commitSHA:
+                    description: |-
+                      CommitSHA is the order's commit (status.delivery.commitSHA) when it
+                      was approved: the service merges only while the pull request's head
+                      is this commit, so nothing pushed after the approval is merged
+                      unseen.
+                    type: string
+                  decision:
+                    enum:
+                    - Approved
+                    - Rejected
+                    type: string
+                  rule:
+                    description: |-
+                      Rule is the ManagementCluster's approval rule that allowed it; empty
+                      when the orderer rejected their own order.
+                    type: string
+                required:
+                - at
+                - by
+                - decision
+                type: object
               delivery:
                 default: pullRequest
                 description: Delivery is how the files reach git.
@@ -268,6 +310,16 @@ spec:
                   login). When it is empty, the controller renders with the service's own
                   identity and keeps the result in status.rendered.
                 properties:
+                  effectiveParameters:
+                    description: |-
+                      EffectiveParameters are the parameters the template was rendered
+                      with, as claim-machinery-api answered them (v0.52.0+): Parameters
+                      plus what the orderer's profile and the template filled in
+                      (defaults, fixed and hidden values). The usage text reads them over
+                      Parameters, so a profile default that differs from the template's
+                      is described as rendered. Empty with an older claim-machinery-api.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
                   files:
                     description: Files are the files the order writes, in render order.
                     items:
@@ -388,6 +440,11 @@ spec:
             - message: autoMerge is immutable
               rule: has(self.autoMerge) == has(oldSelf.autoMerge) && (!has(self.autoMerge)
                 || self.autoMerge == oldSelf.autoMerge)
+            - message: decision is immutable once set; only an approval may be followed
+                by a rejection
+              rule: '!has(oldSelf.decision) || (has(self.decision) && (self.decision
+                == oldSelf.decision || (oldSelf.decision.decision == ''Approved''
+                && self.decision.decision == ''Rejected'')))'
           status:
             description: OrderStatus is where the order stands.
             properties:
@@ -523,6 +580,15 @@ spec:
                 items:
                   description: PhaseTransition is one step of the order's timeline.
                   properties:
+                    event:
+                      description: |-
+                        Event names what happened beyond the phase (AwaitingApproval,
+                        Approved, Rejected), so notifications can tell them apart.
+                      enum:
+                      - AwaitingApproval
+                      - Approved
+                      - Rejected
+                      type: string
                     message:
                       type: string
                     phase:
@@ -649,6 +715,16 @@ spec:
                   Rendered is set when the controller rendered the order (spec.rendered
                   was empty).
                 properties:
+                  effectiveParameters:
+                    description: |-
+                      EffectiveParameters are the parameters the template was rendered
+                      with, as claim-machinery-api answered them (v0.52.0+): Parameters
+                      plus what the orderer's profile and the template filled in
+                      (defaults, fixed and hidden values). The usage text reads them over
+                      Parameters, so a profile default that differs from the template's
+                      is described as rendered. Empty with an older claim-machinery-api.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
                   files:
                     description: Files are the files the order writes, in render order.
                     items:

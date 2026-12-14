@@ -4,10 +4,13 @@
 // #31); an order waits in Ordered/Placed while its cluster is not ready:
 //
 //	Ordered → Placed → PROpen → Merged → Applied → Building → Ready
-//	                     └→ Cancelled (cancel, or the PR closed unmerged)
+//	                     └→ Cancelled (cancel, reject, or the PR closed unmerged)
 //	Failed: the order cannot go on as it is (bad parameters, a taken name)
 //	Dismissed: a Failed or Cancelled order with nothing left, closed through
 //	the API (POST /api/v1/orders/{id}/dismiss); the controller leaves it alone
+//
+// An order approved through the API (spec.decision, docs/adr/0007-approval.md)
+// is merged by the service once its checks pass, like an auto-merge.
 //
 // An order with spec.autoMerge.expiresAt (the rule's maxLifetime, #27) is
 // cancelled when it runs out before its merge, and torn down after it.
@@ -41,6 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/approval"
 	"github.com/stuttgart-things/machinery-order-service/internal/automerge"
 	"github.com/stuttgart-things/machinery-order-service/internal/capabilities"
 	"github.com/stuttgart-things/machinery-order-service/internal/clusterhealth"
@@ -65,6 +69,9 @@ const (
 	ConditionTeardown = "Teardown"
 	// ConditionTeardownAutoMerge: the service's own merge of the teardown PR.
 	ConditionTeardownAutoMerge = "TeardownAutoMerge"
+	// ConditionApproval: where an approval or rejection through the API
+	// stands (spec.decision, docs/adr/0007-approval.md).
+	ConditionApproval = "Approval"
 )
 
 // AutoMergeSettle is how long an auto-merge order waits for checks to show
@@ -129,6 +136,16 @@ func SetPhase(o *v1alpha1.Order, p v1alpha1.Phase, msg string) {
 	}
 	o.Status.Phase = p
 	o.Status.History = append(o.Status.History, v1alpha1.PhaseTransition{Phase: p, Time: metav1.Now(), Message: msg})
+}
+
+// SetPhaseEvent is SetPhase with the event of the new timeline entry
+// (v1alpha1.Event*); nothing is recorded when the phase does not change.
+func SetPhaseEvent(o *v1alpha1.Order, p v1alpha1.Phase, event, msg string) {
+	moved := o.Status.Phase != p
+	SetPhase(o, p, msg)
+	if moved {
+		o.Status.History[len(o.Status.History)-1].Event = event
+	}
 }
 
 // Reconcile moves one order one or more steps along.
@@ -455,6 +472,12 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 			"(rule `%s` of ManagementCluster %s, asked for by %s). Close it to stop the order.\n",
 			am.Rule, mc.Name, o.Spec.RequestedBy)
 	}
+	awaiting := approval.Enabled(mc) && o.Spec.AutoMerge == nil
+	if approval.Enabled(mc) {
+		body += fmt.Sprintf("\n\n**Approval:** approve or reject order `%s` through machinery-order-service "+
+			"(rules of ManagementCluster %s); the service then merges or closes this pull request. Merging or closing it here works as well.\n",
+			o.Name, mc.Name)
+	}
 	req := delivery.Request{
 		Repository: repo, BaseBranch: base, Branch: conv.Branch,
 		Title: conv.Title, Body: body, OrderID: o.Name,
@@ -483,7 +506,11 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		Type: ConditionDelivered, Status: metav1.ConditionTrue, Reason: "PullRequestOpened", Message: res.PRURL,
 		ObservedGeneration: o.Generation,
 	})
-	SetPhase(o, v1alpha1.PhasePROpen, "pull request "+res.PRURL)
+	if awaiting {
+		SetPhaseEvent(o, v1alpha1.PhasePROpen, v1alpha1.EventAwaitingApproval, "pull request "+res.PRURL+"; awaiting approval")
+	} else {
+		SetPhase(o, v1alpha1.PhasePROpen, "pull request "+res.PRURL)
+	}
 	return ctrl.Result{RequeueAfter: r.PRPoll}, nil
 }
 
@@ -517,6 +544,10 @@ func (r *OrderReconciler) followPR(ctx context.Context, o *v1alpha1.Order) (ctrl
 		SetPhase(o, v1alpha1.PhaseCancelled, "pull request closed without a merge")
 		return ctrl.Result{}, nil
 	}
+	if o.Spec.Decision != nil {
+		// approved or rejected through the API (docs/adr/0007-approval.md)
+		return r.decided(ctx, o, pr)
+	}
 	if o.Spec.AutoMerge != nil {
 		return r.autoMerge(ctx, o, pr, mergeJob{
 			d: d, rule: o.Spec.AutoMerge.Rule, action: v1alpha1.ActionOrder,
@@ -546,22 +577,35 @@ type mergeJob struct {
 	opened v1alpha1.Phase
 	// what names the PR in status.message.
 	what string
+	// label names the merge in status.message; empty = "auto-merge".
+	label string
+}
+
+// notes returns how a merge job records its state: set in the condition
+// and note, for API clients that only read the message (claims orders
+// get/watch), in status.message.
+func (job mergeJob) notes(o *v1alpha1.Order) (set func(status metav1.ConditionStatus, reason, msg string), note func(msg string)) {
+	label := job.label
+	if label == "" {
+		label = "auto-merge"
+	}
+	set = func(status metav1.ConditionStatus, reason, msg string) {
+		meta.SetStatusCondition(&o.Status.Conditions, metav1.Condition{
+			Type: job.condition, Status: status, Reason: reason, Message: msg, ObservedGeneration: o.Generation,
+		})
+	}
+	note = func(msg string) {
+		o.Status.Message = job.what + " " + job.d.PullRequest.URL + "; " + label + ": " + msg
+	}
+	return set, note
 }
 
 // autoMerge merges an open PR of an order that asked for it, once its
 // checks pass and the rule still covers it (docs/adr/0002-auto-merge.md).
 // Anything else leaves the PR to a human; the condition says why.
 func (r *OrderReconciler) autoMerge(ctx context.Context, o *v1alpha1.Order, pr *delivery.PRState, job mergeJob) (ctrl.Result, error) {
-	d := job.d
 	wait := ctrl.Result{RequeueAfter: r.PRPoll}
-	// set records the state in the condition and, for API clients that only
-	// read the message (claims orders get/watch), in status.message.
-	set := func(status metav1.ConditionStatus, reason, msg string) {
-		meta.SetStatusCondition(&o.Status.Conditions, metav1.Condition{
-			Type: job.condition, Status: status, Reason: reason, Message: msg, ObservedGeneration: o.Generation,
-		})
-	}
-	note := func(msg string) { o.Status.Message = job.what + " " + d.PullRequest.URL + "; auto-merge: " + msg }
+	set, note := job.notes(o)
 	mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster)
 	if err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -582,6 +626,22 @@ func (r *OrderReconciler) autoMerge(ctx context.Context, o *v1alpha1.Order, pr *
 		note(fmt.Sprintf("stopped, rule %s no longer covers the order (%s); a human merges", rule.Name, why))
 		return wait, nil
 	}
+	method := automerge.Method(mc.Spec.AutoMerge)
+	return r.mergeWhenGreen(ctx, o, pr, job, method, func(passed string) string {
+		return fmt.Sprintf("auto-merged (%s, rule %s, %s)", method, rule.Name, passed)
+	})
+}
+
+// mergeWhenGreen merges job's pull request with method once its checks
+// pass, pinned to the head SHA it checked, so a commit pushed in between is
+// not merged unseen. Shared by auto-merge (docs/adr/0002-auto-merge.md)
+// and approval through the API (docs/adr/0007-approval.md). Failed checks
+// or GitHub refusing the merge leave the PR to a human; merged names the
+// merge in the condition and status.message.
+func (r *OrderReconciler) mergeWhenGreen(ctx context.Context, o *v1alpha1.Order, pr *delivery.PRState, job mergeJob, method string, merged func(passed string) string) (ctrl.Result, error) {
+	d := job.d
+	wait := ctrl.Result{RequeueAfter: r.PRPoll}
+	set, note := job.notes(o)
 	checks, err := r.Git.Checks(ctx, d.Repository, pr.HeadSHA)
 	if err != nil {
 		set(metav1.ConditionUnknown, "Waiting", err.Error())
@@ -602,7 +662,6 @@ func (r *OrderReconciler) autoMerge(ctx context.Context, o *v1alpha1.Order, pr *
 		note("waiting for checks to show up")
 		return wait, nil
 	}
-	method := automerge.Method(mc.Spec.AutoMerge)
 	if err := r.Git.Merge(ctx, d.Repository, d.PullRequest.Number, pr.HeadSHA, method); err != nil {
 		var nm *delivery.NotMergeableError
 		if errors.As(err, &nm) {
@@ -616,10 +675,10 @@ func (r *OrderReconciler) autoMerge(ctx context.Context, o *v1alpha1.Order, pr *
 	if checks.Total == 0 {
 		passed = "no checks"
 	}
-	msg := fmt.Sprintf("auto-merged (%s, rule %s, %s)", method, rule.Name, passed)
+	msg := merged(passed)
 	set(metav1.ConditionTrue, "Merged", msg)
 	o.Status.Message = msg
-	log.FromContext(ctx).Info("auto-merged", "order", o.Name, "pr", d.PullRequest.URL, "rule", rule.Name)
+	log.FromContext(ctx).Info(msg, "order", o.Name, "pr", d.PullRequest.URL)
 	// The next read of the PR sees it merged and moves the order on.
 	return ctrl.Result{RequeueAfter: time.Second}, nil
 }
@@ -793,9 +852,9 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 
 	switch {
 	case res.Found && res.Ready:
-		if o.Status.Phase != v1alpha1.PhaseReady {
-			SetPhase(o, v1alpha1.PhaseReady, fmt.Sprintf("%s %s is Ready", x.Kind, x.Name))
-		}
+		// Also when already Ready: the message may still hold an error of an
+		// earlier poll (#93). SetPhase adds no history for the same phase.
+		SetPhase(o, v1alpha1.PhaseReady, fmt.Sprintf("%s %s is Ready", x.Kind, x.Name))
 		return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
 	case res.Found:
 		if o.Status.Phase != v1alpha1.PhaseReady {

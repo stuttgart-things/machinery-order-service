@@ -108,3 +108,35 @@ func TestHTTPSend(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// TestMessagesApproval: the approval events are messages of their own,
+// tagged approval (docs/adr/0007-approval.md), also the Cancelled entry of
+// a rejection.
+func TestMessagesApproval(t *testing.T) {
+	o := order()
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhasePROpen, Time: metav1.Now(), Message: "pull request; awaiting approval", Event: v1alpha1.EventAwaitingApproval},
+		{Phase: v1alpha1.PhasePROpen, Time: metav1.Now(), Message: "approved by user:default/pe (rule platform): ok", Event: v1alpha1.EventApproved},
+		{Phase: v1alpha1.PhaseCancelled, Time: metav1.Now(), Message: "rejected by user:default/pe (rule platform): too big", Event: v1alpha1.EventRejected},
+		{Phase: v1alpha1.PhaseCancelled, Time: metav1.Now(), Message: "cancelled"},
+	}
+	got := Messages(o, 0, "https://orders.example")
+	if len(got) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	if got[0].Severity != "warning" || got[0].URL != "https://orders.example/ui/orders/ord-1" ||
+		got[0].Tags != "order,propen,machinery-hv,ManagedNamespace,approval,awaitingapproval" ||
+		!strings.Contains(got[0].Message, "waits for approval #7") {
+		t.Errorf("awaiting: %+v", got[0])
+	}
+	if got[1].Severity != "success" || !strings.Contains(got[1].Message, "was approved by user:default/pe (rule platform): ok") || got[1].Seq != 1 {
+		t.Errorf("approved: %+v", got[1])
+	}
+	if got[2].Severity != "error" || got[2].AssigneeName != "user:default/martin" || !strings.Contains(got[2].Message, "too big") ||
+		!strings.HasSuffix(got[2].Tags, ",approval,rejected") {
+		t.Errorf("rejected: %+v", got[2])
+	}
+	if got := Messages(o, 0, ""); got[0].URL != "https://github.com/o/r/pull/7" {
+		t.Errorf("without a UI the link is the pull request: %+v", got[0])
+	}
+}

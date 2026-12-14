@@ -184,3 +184,36 @@ func TestPartsAudience(t *testing.T) {
 		t.Fatalf("%v %+v", err, parts[0])
 	}
 }
+
+func TestRefParts(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"user:default/mcfly": {"user", "mcfly"},
+		"Group:default/mos":  {"group", "mos"},
+		"user:mcfly":         {"user", "mcfly"},
+		"mcfly":              {"", "mcfly"},
+		"":                   {"", ""},
+	} {
+		if k, n := RefParts(in); k != want[0] || n != want[1] {
+			t.Errorf("RefParts(%q) = %q, %q, want %q, %q", in, k, n, want[0], want[1])
+		}
+	}
+	text, err := Execute("{{ .order.ownerKind }}s/{{ .order.ownerName }}", DataFor(order(), nil))
+	if err != nil || text != "groups/mos" {
+		t.Fatalf("%v %q", err, text)
+	}
+}
+
+// .params: what was sent, overlaid with the parameters the template was
+// rendered with (a profile default the template does not have).
+func TestDataForEffectiveParameters(t *testing.T) {
+	o := order()
+	o.Spec.Rendered.EffectiveParameters = &runtime.RawExtension{Raw: []byte(`{"name":"mos-martin","provider_config":"minio-labda"}`)}
+	p := DataFor(o, cluster(""))["params"].(map[string]any)
+	if p["provider_config"] != "minio-labda" || p["name"] != "mos-martin" || p["owner"] != "group:default/mos" {
+		t.Errorf("params %v", p)
+	}
+	o.Spec.Rendered.EffectiveParameters = nil
+	if p := DataFor(o, cluster(""))["params"].(map[string]any); p["provider_config"] != nil {
+		t.Errorf("without effective parameters: %v", p)
+	}
+}

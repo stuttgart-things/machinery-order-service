@@ -1,0 +1,183 @@
+package controller_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/controller"
+	"github.com/stuttgart-things/machinery-order-service/internal/delivery/githubfake"
+)
+
+func approvalCond(reason, contains string) func(*v1alpha1.Order) bool {
+	return func(o *v1alpha1.Order) bool {
+		c := meta.FindStatusCondition(o.Status.Conditions, controller.ConditionApproval)
+		return c != nil && c.Reason == reason && strings.Contains(c.Message, contains)
+	}
+}
+
+// decide sets spec.decision as the API does.
+func (e *env) decide(t *testing.T, name, decision, by, rule, comment string) {
+	t.Helper()
+	ctx := context.Background()
+	o := &v1alpha1.Order{}
+	if err := e.c.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, o); err != nil {
+		t.Fatal(err)
+	}
+	d := &v1alpha1.OrderDecision{Decision: decision, By: by, At: metav1.Now(), Rule: rule, Comment: comment}
+	if decision == v1alpha1.DecisionApproved {
+		d.CommitSHA = o.Status.Delivery.CommitSHA
+	}
+	o.Spec.Decision = d
+	if err := e.c.Update(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func prOf(t *testing.T, e *env, head string) githubfake.PR {
+	t.Helper()
+	for _, p := range e.git.Pulls() {
+		if p.Head == head {
+			return p
+		}
+	}
+	t.Fatalf("no pull request of %s", head)
+	return githubfake.PR{}
+}
+
+// TestApproval: an approved order is merged by the service once its checks
+// pass, pinned to the approved head and with the cluster's method; a
+// rejected one is closed and Cancelled (docs/adr/0007-approval.md).
+func TestApproval(t *testing.T) {
+	e := start(t)
+	e.cluster(t, false)
+	ctx := context.Background()
+	mc := &v1alpha1.ManagementCluster{}
+	if err := e.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.Approval = &v1alpha1.Approval{Method: "squash", Rules: []v1alpha1.ApprovalRule{{Name: "platform", Groups: []string{"group:default/platform"}}}}
+	if err := e.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+
+	// Approve: awaiting approval, then the comment, the note, the merge.
+	e.order(t, "ord-00000000ap01", `{"name":"ap-ok"}`)
+	o := e.wait(t, "ord-00000000ap01", "PROpen", phase(v1alpha1.PhasePROpen))
+	last := o.Status.History[len(o.Status.History)-1]
+	if last.Event != v1alpha1.EventAwaitingApproval || !strings.HasSuffix(last.Message, "awaiting approval") {
+		t.Errorf("PROpen entry %+v", last)
+	}
+	pr := prOf(t, e, "vm-ap-ok")
+	if !strings.Contains(pr.Body, "**Approval:**") {
+		t.Errorf("PR body:\n%s", pr.Body)
+	}
+	e.git.SetChecks(pr.HeadSHA, githubfake.Check{Name: "validate", Status: "in_progress"})
+	e.decide(t, "ord-00000000ap01", v1alpha1.DecisionApproved, "user:default/pe", "platform", "fine")
+	o = e.wait(t, "ord-00000000ap01", "waiting for checks", approvalCond("Waiting", "validate"))
+	if !strings.HasSuffix(o.Status.Message, "; approval: waiting for checks: validate") {
+		t.Errorf("message %q", o.Status.Message)
+	}
+	if p := prOf(t, e, "vm-ap-ok"); p.Merged || len(p.Comments) != 1 || !strings.Contains(p.Comments[0], "**Approved** by `user:default/pe`") ||
+		!strings.Contains(p.Comments[0], "> fine") {
+		t.Errorf("before the checks passed: merged %v, comments %q", p.Merged, p.Comments)
+	}
+	e.git.SetChecks(pr.HeadSHA, githubfake.Check{Name: "validate", Status: "completed", Conclusion: "success"})
+	o = e.wait(t, "ord-00000000ap01", "Merged", phase(v1alpha1.PhaseMerged))
+	if c := meta.FindStatusCondition(o.Status.Conditions, controller.ConditionApproval); c == nil || c.Reason != "Merged" ||
+		!strings.Contains(c.Message, "merged after approval by user:default/pe (squash, rule platform, 1 checks passed)") {
+		t.Errorf("condition %+v", c)
+	}
+	if m := e.git.MergeMethods(); len(m) != 1 || m[0] != "squash" {
+		t.Errorf("merge methods %v", m)
+	}
+	notes := 0
+	for _, h := range o.Status.History {
+		if h.Event == v1alpha1.EventApproved {
+			notes++
+			if h.Phase != v1alpha1.PhasePROpen || h.Message != "approved by user:default/pe (rule platform): fine" {
+				t.Errorf("approved entry %+v", h)
+			}
+		}
+	}
+	if notes != 1 {
+		t.Errorf("approved entries: %d in %+v", notes, o.Status.History)
+	}
+	if p := prOf(t, e, "vm-ap-ok"); len(p.Comments) != 1 {
+		t.Errorf("comments %q", p.Comments)
+	}
+	// The messages: awaiting approval and approved, for the orderer.
+	var titles []string
+	for _, m := range e.sent.For("ord-00000000ap01") {
+		titles = append(titles, m.Title)
+	}
+	if got := strings.Join(titles, "|"); !strings.Contains(got, "waits for approval") || !strings.Contains(got, "approved") {
+		t.Errorf("messages %q", got)
+	}
+
+	// An approval of another commit than the PR's head is not merged.
+	e.order(t, "ord-00000000ap02", `{"name":"ap-moved"}`)
+	e.wait(t, "ord-00000000ap02", "PROpen", phase(v1alpha1.PhasePROpen))
+	e.decide(t, "ord-00000000ap02", v1alpha1.DecisionApproved, "user:default/pe", "platform", "")
+	o = &v1alpha1.Order{}
+	if err := e.c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "ord-00000000ap02"}, o); err != nil {
+		t.Fatal(err)
+	}
+	o.Spec.Decision.CommitSHA = "0123456789abcdef"
+	if err := e.c.Update(ctx, o); err == nil {
+		t.Fatal("the CRD let an approval change")
+	}
+	o.Spec.Decision = nil
+	e.order(t, "ord-00000000ap04", `{"name":"ap-other"}`)
+	e.wait(t, "ord-00000000ap04", "PROpen", phase(v1alpha1.PhasePROpen))
+	if err := e.c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "ord-00000000ap04"}, o); err != nil {
+		t.Fatal(err)
+	}
+	o.Spec.Decision = &v1alpha1.OrderDecision{Decision: v1alpha1.DecisionApproved, By: "user:default/pe", At: metav1.Now(), Rule: "platform", CommitSHA: "0123456789abcdef"}
+	if err := e.c.Update(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	o = e.wait(t, "ord-00000000ap04", "head moved", approvalCond("HeadMoved", "approved 0123456"))
+	if !strings.HasSuffix(o.Status.Message, "approval: stopped, the pull request changed since the approval; a human decides") {
+		t.Errorf("message %q", o.Status.Message)
+	}
+	if p := prOf(t, e, "vm-ap-other"); p.Merged {
+		t.Error("merged a head that was not approved")
+	}
+	// ap-moved (approved as delivered, no checks) is merged once settled.
+	e.wait(t, "ord-00000000ap02", "Merged", phase(v1alpha1.PhaseMerged))
+
+	// Reject: comment, closed, branch gone, Cancelled with the reason.
+	e.order(t, "ord-00000000ap03", `{"name":"ap-no"}`)
+	e.wait(t, "ord-00000000ap03", "PROpen", phase(v1alpha1.PhasePROpen))
+	e.decide(t, "ord-00000000ap03", v1alpha1.DecisionRejected, "user:default/pe", "platform", "too large")
+	o = e.wait(t, "ord-00000000ap03", "Cancelled", phase(v1alpha1.PhaseCancelled))
+	last = o.Status.History[len(o.Status.History)-1]
+	if last.Event != v1alpha1.EventRejected || last.Message != "rejected by user:default/pe (rule platform): too large; pull request closed" {
+		t.Errorf("Cancelled entry %+v", last)
+	}
+	p := prOf(t, e, "vm-ap-no")
+	if p.State != "closed" || p.Merged || len(p.Comments) != 1 || !strings.Contains(p.Comments[0], "**Rejected** by `user:default/pe`") ||
+		!strings.Contains(p.Comments[0], "too large") {
+		t.Errorf("rejected PR %+v", p)
+	}
+	for _, b := range e.git.Branches() {
+		if b == "vm-ap-no" {
+			t.Error("the branch of the rejected order is still there")
+		}
+	}
+	rejected := false
+	for _, m := range e.sent.For("ord-00000000ap03") {
+		if strings.Contains(m.Title, "rejected") && strings.Contains(m.Message.Message, "too large") {
+			rejected = true
+		}
+	}
+	if !rejected {
+		t.Errorf("no rejected message: %+v", e.sent.For("ord-00000000ap03"))
+	}
+}

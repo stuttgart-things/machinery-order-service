@@ -1,5 +1,5 @@
 // Package web is the UI, stage 1 of stuttgart-things/stuttgart-things#4300:
-// two pages, read-only except Cancel, Tear down and Dismiss. No ordering form: orders come in
+// two pages, read-only except Cancel, Approve, Reject, Tear down and Dismiss. No ordering form: orders come in
 // through the API (claims, Backstage).
 //
 //	ui/                 My orders: phase, cluster, PR, live status; SSE updates
@@ -7,7 +7,8 @@
 //	                    their own and their teams'), with orderer and group;
 //	                    &group= keeps one group, &sort=group groups the rows;
 //	                    neither list shows Dismissed orders
-//	ui/orders/{id}      Order detail: timeline, files, PR/commit, order ID, Cancel, Tear down,
+//	ui/orders/{id}      Order detail: timeline, files, PR/commit, order ID, Cancel,
+//	                    Approve/Reject (ADR 0007, for callers a rule allows), Tear down,
 //	                    Dismiss (Failed/Cancelled with nothing left)
 //	ui/inbox            messages about orders: Mine / Group / All (#73)
 //	ui/manifest.json    sthings-portal manifest (no login)
@@ -57,6 +58,8 @@ func (u *UI) Register(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("GET "+prefix+"/ui/orders/{id}", u.detail)
 	mux.HandleFunc("GET "+prefix+"/ui/orders/{id}/body", u.detailBody)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/cancel", u.cancel)
+	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/approve", u.approve)
+	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/reject", u.reject)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/teardown", u.teardown)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/dismiss", u.dismiss)
 	mux.HandleFunc("GET "+prefix+"/ui/inbox", u.inbox)
@@ -276,6 +279,8 @@ type detailData struct {
 	Order       *v1alpha1.Order
 	Files       []v1alpha1.RenderedFile
 	CanCancel   bool
+	CanApprove  bool
+	CanReject   bool
 	CanTearDown bool
 	CanDismiss  bool
 	Error       string
@@ -301,6 +306,8 @@ func (u *UI) load(w http.ResponseWriter, r *http.Request) (*api.Caller, *detailD
 		d.Files = rd.Files
 	}
 	d.CanCancel = o.Status.Phase.BeforeMerge() && !o.Spec.Cancel && u.API.MayCancel(c, o)
+	d.CanApprove = u.API.MayApprove(r.Context(), c, o)
+	d.CanReject = u.API.MayReject(r.Context(), c, o)
 	d.CanTearDown = api.TeardownRefused(o) == "" && u.API.MayTearDown(c, o)
 	// The service checks what is left when asked; the button needs the
 	// phase and the repository access the checks read with.
@@ -328,6 +335,33 @@ func (u *UI) cancel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	status, body := u.API.Cancel(r.Context(), c, id, r.FormValue("resourceVersion"))
 	u.after(w, r, id, status, body, "cancel failed")
+}
+
+// approve approves an order whose pull request is open
+// (docs/adr/0007-approval.md); the service merges it.
+func (u *UI) approve(w http.ResponseWriter, r *http.Request) {
+	c, ok := u.authorize(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	status, body := u.API.Approve(r.Context(), c, id, api.ApproveRequest{
+		Comment: strings.TrimSpace(r.FormValue("comment")), ResourceVersion: r.FormValue("resourceVersion"),
+	})
+	u.after(w, r, id, status, body, "approve failed")
+}
+
+// reject rejects it: the service closes the pull request.
+func (u *UI) reject(w http.ResponseWriter, r *http.Request) {
+	c, ok := u.authorize(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	status, body := u.API.Reject(r.Context(), c, id, api.RejectRequest{
+		Reason: strings.TrimSpace(r.FormValue("reason")), ResourceVersion: r.FormValue("resourceVersion"),
+	})
+	u.after(w, r, id, status, body, "reject failed")
 }
 
 // teardown asks for a teardown from the UI. The UI never asks for
