@@ -86,7 +86,7 @@ func TestTeardown(t *testing.T) {
 		t.Errorf("from %q", o.Status.Teardown.FromPhase)
 	}
 	e.git.ClosePR(pr.Number)
-	o = e.wait(t, id, "withdrawn", func(o *v1alpha1.Order) bool {
+	e.wait(t, id, "withdrawn", func(o *v1alpha1.Order) bool {
 		return o.Status.Phase == v1alpha1.PhaseReady && o.Status.Teardown != nil && o.Status.Teardown.Outcome == v1alpha1.TeardownWithdrawn
 	})
 	if slices.Contains(e.git.Branches(), "delete-claim/gone-vm") {

@@ -74,6 +74,10 @@ const (
 	ConditionApproval = "Approval"
 )
 
+// conflictRetry is how soon a reconcile runs again after its status update
+// lost a conflict (ctrl.Result.Requeue is deprecated, #97).
+const conflictRetry = 200 * time.Millisecond
+
 // AutoMergeSettle is how long an auto-merge order waits for checks to show
 // up on a PR before it treats "no checks" as passed.
 const AutoMergeSettle = time.Minute
@@ -182,7 +186,7 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if !equality.Semantic.DeepEqual(before, &o.Status) {
 		if uerr := r.Status().Update(ctx, o); uerr != nil {
 			if apierrors.IsConflict(uerr) {
-				return ctrl.Result{Requeue: true}, nil
+				return ctrl.Result{RequeueAfter: conflictRetry}, nil
 			}
 			return ctrl.Result{}, uerr
 		}

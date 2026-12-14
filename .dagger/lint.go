@@ -6,7 +6,8 @@ import (
 	"fmt"
 )
 
-// Lint runs the linter on the provided source code and returns a report file
+// Lint runs the linter on the provided source code and returns a report file.
+// Findings fail the call (and CI) with the report in the error (#97).
 func (m *Dagger) Lint(
 	ctx context.Context,
 	src *dagger.Directory,
@@ -25,6 +26,7 @@ func (m *Dagger) Lint(
 		if exitErr, ok := err.(*dagger.ExecError); ok {
 			out = fmt.Sprintf("%s\n%s", exitErr.Stderr, exitErr.Stdout)
 		}
+		return nil, fmt.Errorf("lint failed:\n%s", out)
 	}
 
 	// Return the lint output as a file for easy export
