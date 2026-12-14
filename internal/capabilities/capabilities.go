@@ -184,25 +184,72 @@ func Check(mc *v1alpha1.ManagementCluster, xr XR, now time.Time) string {
 }
 
 // checkEnvironment matches the XR's spec.environmentConfig against the
-// environment label of its Configuration. The label key's prefix is the
-// package's short name (proxmox-vm), the Configuration's name may be the
-// package manager's long one (stuttgart-things-crossplane-configurations-
-// proxmox-vm). No label key for it: the convention does not apply here.
+// environment label of its Configuration. No label key for a known
+// Configuration refuses too (stuttgart-things#4935): the XR would build with
+// the defaults. An unknown Configuration (hand-installed XRD, machinery not
+// watching Configurations) is no data, see Unverified.
 func checkEnvironment(cluster string, caps *v1alpha1.Capabilities, k v1alpha1.OfferedKind, env string) string {
 	if env == "" || k.Configuration == "" || caps.Environments == nil {
 		return ""
 	}
+	key, values := environmentKey(caps, k)
+	if key == "" {
+		return fmt.Sprintf("no EnvironmentConfig on %s carries an environment label for Configuration %s (<configuration>.%s%s), so spec.environmentConfig=%s would build with the defaults",
+			cluster, k.Configuration, k.Group, environmentKeySuffix, env)
+	}
+	if slices.Contains(values, env) {
+		return ""
+	}
+	return fmt.Sprintf("no EnvironmentConfig on %s has %s=%s (it has: %s); the XR would build with the defaults",
+		cluster, key, env, strings.Join(values, ", "))
+}
+
+// environmentKey is the environment label key of the kind's Configuration
+// and its values, "" when the cluster has none. The label key's prefix is
+// the package's short name (proxmox-vm), the Configuration's name may be the
+// package manager's long one (stuttgart-things-crossplane-configurations-
+// proxmox-vm).
+func environmentKey(caps *v1alpha1.Capabilities, k v1alpha1.OfferedKind) (string, []string) {
+	if k.Configuration == "" || caps.Environments == nil {
+		return "", nil
+	}
+	// The longest prefix wins: rancher-cluster over cluster for
+	// ...-rancher-cluster, whatever order the map is read in.
 	suffix := "." + k.Group + environmentKeySuffix
-	for key, values := range caps.Environments {
+	best, bestPrefix := "", ""
+	for key := range caps.Environments {
 		prefix, ok := strings.CutSuffix(key, suffix)
-		if !ok || (prefix != k.Configuration && !strings.HasSuffix(k.Configuration, "-"+prefix)) {
-			continue
+		if ok && (prefix == k.Configuration || strings.HasSuffix(k.Configuration, "-"+prefix)) && len(prefix) > len(bestPrefix) {
+			best, bestPrefix = key, prefix
 		}
-		if slices.Contains(values, env) {
-			return ""
+	}
+	if best == "" {
+		return "", nil
+	}
+	return best, caps.Environments[best]
+}
+
+// Unverified says why the XR's spec.environmentConfig could not be checked
+// on the cluster, or "": the cluster has environment labels, but the XR's
+// kind has no known Configuration (an XRD installed by hand, or machinery
+// does not watch Configurations), so there is no label key to check it
+// against. No data never refuses; the controller puts the note into the
+// pull request and the timeline, so the reviewer checks the environment.
+// A known Configuration without a label key is Check's refusal.
+func Unverified(mc *v1alpha1.ManagementCluster, xr XR, now time.Time) string {
+	caps := mc.Status.Capabilities
+	if xr.Environment == "" || caps == nil || now.Sub(caps.ObservedAt.Time) > MaxAge || caps.Environments == nil {
+		return ""
+	}
+	group, _, ok := strings.Cut(xr.APIVersion, "/")
+	if !ok {
+		return ""
+	}
+	for _, k := range caps.Kinds {
+		if k.Kind == xr.Kind && k.Group == group && k.Configuration == "" {
+			return fmt.Sprintf("spec.environmentConfig=%s of %s not checked: the Configuration of %s.%s on %s is unknown, so is its environment label; check that the environment exists, or the XR builds with the defaults",
+				xr.Environment, xr.Kind, xr.Kind, group, mc.Name)
 		}
-		return fmt.Sprintf("no EnvironmentConfig on %s has %s=%s (it has: %s); the XR would build with the defaults",
-			cluster, key, env, strings.Join(values, ", "))
 	}
 	return ""
 }

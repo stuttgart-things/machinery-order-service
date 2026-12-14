@@ -439,6 +439,7 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 	if why := capabilities.Check(mc, x, time.Now()); why != "" {
 		return fail(o, "placement", &intake.InvalidError{Msg: why})
 	}
+	unverified := capabilities.Unverified(mc, x, time.Now())
 	if a := o.Spec.Adopted; a != nil {
 		machinery.WithScope(xr, a.XRScope)
 	}
@@ -467,6 +468,10 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		base = "main"
 	}
 	body := conv.Body
+	if unverified != "" {
+		// stuttgart-things#4935: the reviewer checks what the service could not.
+		body += "\n\n**Not checked by the service:** " + unverified + "\n"
+	}
 	if am := o.Spec.AutoMerge; am != nil {
 		body += fmt.Sprintf("\n\n**Auto-merge:** the service merges this pull request once its checks pass "+
 			"(rule `%s` of ManagementCluster %s, asked for by %s). Close it to stop the order.\n",
@@ -510,6 +515,9 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		SetPhaseEvent(o, v1alpha1.PhasePROpen, v1alpha1.EventAwaitingApproval, "pull request "+res.PRURL+"; awaiting approval")
 	} else {
 		SetPhase(o, v1alpha1.PhasePROpen, "pull request "+res.PRURL)
+	}
+	if unverified != "" {
+		o.Status.History = append(o.Status.History, v1alpha1.PhaseTransition{Phase: o.Status.Phase, Time: metav1.Now(), Message: unverified})
 	}
 	return ctrl.Result{RequeueAfter: r.PRPoll}, nil
 }
