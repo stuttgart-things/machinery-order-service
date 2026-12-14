@@ -44,14 +44,35 @@ func (m *machineryServer) GetResourceDetail(_ context.Context, r *maschinist.Res
 	return nil, status.Error(codes.NotFound, "no")
 }
 
-func freePort(t *testing.T) string {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+// holdPorts opens n listeners on free ports and makes serve's listen use
+// them for ":<port>". Picking a free port and closing it again left a gap in
+// which another listener or an outgoing connection could take the port;
+// serve then stopped at once and the test waited for a /ready that never
+// came (#95).
+func holdPorts(t *testing.T, n int) []string {
+	t.Helper()
+	held := map[string]net.Listener{}
+	var ports []string
+	for range n {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		_, port, _ := net.SplitHostPort(l.Addr().String())
+		held[":"+port] = l
+		ports = append(ports, port)
 	}
-	defer func() { _ = l.Close() }()
-	_, port, _ := net.SplitHostPort(l.Addr().String())
-	return port
+	orig := listen
+	listen = func(network, addr string) (net.Listener, error) {
+		if l, ok := held[addr]; ok {
+			delete(held, addr)
+			return l, nil
+		}
+		return orig(network, addr)
+	}
+	t.Cleanup(func() { listen = orig })
+	return ports
 }
 
 // TestServe runs the whole service as main does, against envtest, a fake
@@ -110,7 +131,13 @@ func TestServe(t *testing.T) {
 	go func() { _ = gs.Serve(lis) }()
 	defer gs.Stop()
 
-	port, grpcPort := freePort(t), freePort(t)
+	// -count=N runs serve N times in this process
+	skip := true
+	controllerOptions.SkipNameValidation = &skip
+	defer func() { controllerOptions.SkipNameValidation = nil }()
+
+	ports := holdPorts(t, 2)
+	port, grpcPort := ports[0], ports[1]
 	for k, v := range map[string]string{
 		"KUBECONFIG": kcPath, "ORDER_NAMESPACE": "default", "PORT": port, "GRPC_PORT": grpcPort, "METRICS_ADDR": "0", "PROBE_ADDR": "0",
 		"CLAIM_API_URL": claimAPI.URL, "GITHUB_API_URL": gh.URL, "GITHUB_TOKEN": "t",
@@ -142,7 +169,10 @@ func TestServe(t *testing.T) {
 	defer func() {
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Errorf("serve: %v", err)
+			}
 		case <-time.After(15 * time.Second):
 			t.Error("serve did not stop")
 		}
@@ -150,7 +180,15 @@ func TestServe(t *testing.T) {
 
 	base := "http://127.0.0.1:" + port + "/orders"
 	waitFor(t, "ready", func() bool {
-		resp, err := http.Get(base + "/ready")
+		select {
+		case err := <-done:
+			// serve stopped early: say why instead of waiting it out
+			done <- nil // reported here; lets the deferred stop return
+			t.Fatalf("serve stopped before ready: %v", err)
+		default:
+		}
+		// a held port answers the connect even when nothing serves it
+		resp, err := (&http.Client{Timeout: 2 * time.Second}).Get(base + "/ready")
 		if err != nil {
 			return false
 		}
@@ -254,7 +292,8 @@ func TestServe(t *testing.T) {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	// 60s: room for the first cache sync on a loaded CI runner (#95)
+	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
