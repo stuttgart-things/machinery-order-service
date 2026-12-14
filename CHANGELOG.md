@@ -1,3 +1,10 @@
+## [0.33.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.33.0...v0.33.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ci:** stable TestServe, queued releases, lint gate ([#95](https://github.com/stuttgart-things/machinery-order-service/issues/95), [#96](https://github.com/stuttgart-things/machinery-order-service/issues/96), [#97](https://github.com/stuttgart-things/machinery-order-service/issues/97)) ([#99](https://github.com/stuttgart-things/machinery-order-service/issues/99)) ([e7fd1e4](https://github.com/stuttgart-things/machinery-order-service/commit/e7fd1e46b92dc96fe0af6e25efdcf2c52be16e92))
+
 # [0.33.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.32.0...v0.33.0) (2026-12-14)
 
 
