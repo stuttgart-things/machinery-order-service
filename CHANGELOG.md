@@ -1,3 +1,10 @@
+# [0.33.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.32.0...v0.33.0) (2026-12-14)
+
+
+### Features
+
+* **capabilities:** refuse an environmentConfig without a matching EnvironmentConfig (stuttgart-things[#4935](https://github.com/stuttgart-things/machinery-order-service/issues/4935)) ([#87](https://github.com/stuttgart-things/machinery-order-service/issues/87)) ([72583f6](https://github.com/stuttgart-things/machinery-order-service/commit/72583f645422b3810d2eb8a6a9220869ed38a268))
+
 # [0.32.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.31.0...v0.32.0) (2026-12-13)
 
 
