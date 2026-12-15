@@ -20,6 +20,9 @@ func TestRender(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		if r.URL.Query().Get("notify") != "false" {
+			t.Errorf("notify = %q, want false: the service sends its own order messages", r.URL.Query().Get("notify"))
+		}
 		gotAuth = r.Header.Get("Authorization")
 		var body struct {
 			Parameters map[string]any `json:"parameters"`

@@ -187,7 +187,11 @@ func (c *Client) render(ctx context.Context, template string, params map[string]
 	if err != nil {
 		return "", nil, err
 	}
-	u := c.BaseURL + "/api/v1/claim-templates/" + url.PathEscape(template) + "/order"
+	// notify=false: the service pitches its own order messages to homerun2
+	// (internal/notify); claim-machinery-api's "Claim Order" pitch would
+	// announce the same order twice (claim-machinery-api#144). Older
+	// claim-machinery-api versions ignore the parameter.
+	u := c.BaseURL + "/api/v1/claim-templates/" + url.PathEscape(template) + "/order?notify=false"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
 		return "", nil, err
