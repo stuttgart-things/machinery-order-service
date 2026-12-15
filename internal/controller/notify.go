@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -79,10 +80,36 @@ func (r *OrderReconciler) store(ctx context.Context, o *v1alpha1.Order, m notify
 	if err := controllerutil.SetControllerReference(o, msg, r.Scheme()); err != nil {
 		return err
 	}
+	err := r.Create(ctx, msg)
+	if !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	// The same entry stored before (a repeated step), or one of the
+	// timeline the Order had before a restore (#100): its history starts
+	// again at 0, the restored Messages keep their names.
+	old := &v1alpha1.Message{}
+	if gerr := r.Get(ctx, client.ObjectKeyFromObject(msg), old); gerr != nil {
+		return gerr
+	}
+	if old.Spec.Phase == msg.Spec.Phase && old.Spec.Time.Equal(&msg.Spec.Time) {
+		return nil
+	}
+	msg.Name = fmt.Sprintf("%s-%d-%s", o.Name, m.Seq, shortUID(o))
+	msg.ResourceVersion = ""
 	if err := r.Create(ctx, msg); err != nil && !apierrors.IsAlreadyExists(err) {
 		return err
 	}
 	return nil
+}
+
+// shortUID is the first part of o's UID, for names that must differ from
+// those of an Order of the same name before.
+func shortUID(o *v1alpha1.Order) string {
+	u := string(o.UID)
+	if i := strings.IndexByte(u, '-'); i > 0 {
+		return u[:i]
+	}
+	return u
 }
 
 // notifyTarget is the order's cluster's omni-pitcher, else the global one;

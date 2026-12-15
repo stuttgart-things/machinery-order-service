@@ -29,6 +29,12 @@ const (
 	// Finalizer keeps an Order until it is safe to forget it. Deleting an
 	// Order never tears anything down.
 	Finalizer = "order.machinery.stuttgart-things.com/finalizer"
+	// UIDKey is the annotation in which the controller keeps the UID of the
+	// Order it added the finalizer to. A backup tool (K10, Velero) restores
+	// the finalizer and this annotation but neither the status nor the UID,
+	// so an Order with the finalizer, no phase and another UID here lost its
+	// status (#100).
+	UIDKey = "order.machinery.stuttgart-things.com/uid"
 )
 
 // Phase is where an order stands, across git and the live side.
