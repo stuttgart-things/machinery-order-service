@@ -218,6 +218,22 @@ func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what
 		m.Severity = "error"
 		m.Title = fmt.Sprintf("Order %s rejected", o.Name)
 		m.Message = fmt.Sprintf("%s was %s.", what, h.Message)
+	case v1alpha1.EventTeardownAwaitingApproval:
+		pr = teardownPR(o)
+		m.Severity = "warning"
+		m.Title = fmt.Sprintf("Teardown of order %s waits for approval", o.Name)
+		m.Message = fmt.Sprintf("The teardown of %s waits for approval%s: approve or reject it in machinery-order-service, or merge or close the pull request. Approving deletes it.",
+			what, prRef(pr))
+	case v1alpha1.EventTeardownApproved:
+		pr = teardownPR(o)
+		m.Severity = "success"
+		m.Title = fmt.Sprintf("Teardown of order %s approved", o.Name)
+		m.Message = fmt.Sprintf("%s: %s. The service merges the teardown pull request%s once its checks pass, then it is deleted.", what, h.Message, prRef(pr))
+	case v1alpha1.EventTeardownRejected:
+		pr = teardownPR(o)
+		m.Severity = "error"
+		m.Title = fmt.Sprintf("Teardown of order %s rejected", o.Name)
+		m.Message = fmt.Sprintf("%s: %s. It stays.", what, h.Message)
 	default:
 		return m, false
 	}
@@ -226,6 +242,14 @@ func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what
 	}
 	m.Tags = tags(o, h.Phase) + ",approval," + strings.ToLower(h.Event)
 	return m, true
+}
+
+// teardownPR is the pull request of o's current teardown, or nil.
+func teardownPR(o *v1alpha1.Order) *v1alpha1.PullRequest {
+	if o.Status.Teardown == nil {
+		return nil
+	}
+	return prOf(o.Status.Teardown.Delivery)
 }
 
 func prRef(pr *v1alpha1.PullRequest) string {

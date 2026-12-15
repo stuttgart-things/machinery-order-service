@@ -138,6 +138,7 @@ type Placement struct {
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.rendered) || (has(self.rendered) && self.rendered == oldSelf.rendered)",message="rendered is immutable once set"
 // +kubebuilder:validation:XValidation:rule="has(self.autoMerge) == has(oldSelf.autoMerge) && (!has(self.autoMerge) || self.autoMerge == oldSelf.autoMerge)",message="autoMerge is immutable"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.decision) || (has(self.decision) && (self.decision == oldSelf.decision || (oldSelf.decision.decision == 'Approved' && self.decision.decision == 'Rejected')))",message="decision is immutable once set; only an approval may be followed by a rejection"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.teardown) || !has(oldSelf.teardown.decision) || (has(self.teardown) && (self.teardown.attempt != oldSelf.teardown.attempt || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision || (oldSelf.teardown.decision.decision == 'Approved' && self.teardown.decision.decision == 'Rejected')))))",message="teardown.decision is immutable once set within an attempt; only an approval may be followed by a rejection"
 type OrderSpec struct {
 	// Template is the claim-machinery-api ClaimTemplate to render.
 	// +kubebuilder:validation:MinLength=1
@@ -322,6 +323,14 @@ type TeardownRequest struct {
 	// teardown pull request itself. Unset: a human merges.
 	// +optional
 	AutoMerge *OrderAutoMerge `json:"autoMerge,omitempty"`
+	// Decision is an approval or rejection of this attempt's delete-claim
+	// pull request through the API while it is open
+	// (POST /api/v1/orders/{id}/approve|reject in TeardownPROpen, #101,
+	// docs/adr/0007-approval.md). Approved: the service merges it once its
+	// checks pass; Rejected: it closes it and the order goes back to the
+	// phase the teardown started from. CommitSHA is the teardown's commit.
+	// +optional
+	Decision *OrderDecision `json:"decision,omitempty"`
 }
 
 // TeardownStatus is where the teardown of spec.teardown stands.
@@ -564,6 +573,15 @@ const (
 	EventApproved = "Approved"
 	// EventRejected: someone rejected the order (the Cancelled entry).
 	EventRejected = "Rejected"
+	// EventTeardownAwaitingApproval: the teardown pull request is open on a
+	// cluster whose approval rules cover teardowns (#101).
+	EventTeardownAwaitingApproval = "TeardownAwaitingApproval"
+	// EventTeardownApproved: someone approved the teardown (a note in
+	// TeardownPROpen).
+	EventTeardownApproved = "TeardownApproved"
+	// EventTeardownRejected: someone rejected the teardown (the entry of
+	// the phase the order goes back to).
+	EventTeardownRejected = "TeardownRejected"
 )
 
 // PhaseTransition is one step of the order's timeline.
@@ -572,8 +590,9 @@ type PhaseTransition struct {
 	Time    metav1.Time `json:"time"`
 	Message string      `json:"message,omitempty"`
 	// Event names what happened beyond the phase (AwaitingApproval,
-	// Approved, Rejected), so notifications can tell them apart.
-	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected
+	// Approved, Rejected, and the same for teardowns), so notifications can
+	// tell them apart.
+	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected;TeardownAwaitingApproval;TeardownApproved;TeardownRejected
 	// +optional
 	Event string `json:"event,omitempty"`
 }

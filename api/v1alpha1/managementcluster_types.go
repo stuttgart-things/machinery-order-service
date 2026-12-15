@@ -149,7 +149,8 @@ type AutoMergeRule struct {
 	MaxLifetime *metav1.Duration `json:"maxLifetime,omitempty"`
 }
 
-// AutoMergeAction is what a rule lets the service merge.
+// AutoMergeAction is what a rule lets the service merge (auto-merge) or
+// its approvers decide (approval).
 // +kubebuilder:validation:Enum=order;teardown
 type AutoMergeAction string
 
@@ -158,10 +159,11 @@ const (
 	ActionTeardown AutoMergeAction = "teardown"
 )
 
-// Approval says who may approve or reject this cluster's orders through
-// the API (POST /api/v1/orders/{id}/approve and /reject,
-// docs/adr/0007-approval.md). Unset: both answer 403, a human merges or
-// closes the pull request in GitHub as before.
+// Approval says who may approve or reject this cluster's orders (and,
+// with rules for the teardown action, their teardowns) through the API
+// (POST /api/v1/orders/{id}/approve and /reject, docs/adr/0007-approval.md).
+// Unset: both answer 403, a human merges or closes the pull request in
+// GitHub as before.
 type Approval struct {
 	// Method is the merge method of an approved order's pull request;
 	// empty = spec.autoMerge.method, else merge.
@@ -193,6 +195,14 @@ type ApprovalRule struct {
 	// Templates the rule covers; empty = any.
 	// +optional
 	Templates []string `json:"templates,omitempty"`
+	// Actions the rule lets its approvers decide: order (the order's own
+	// pull request) and teardown (its delete-claim pull request, #101).
+	// Empty = [order], so a rule written before teardown approval keeps
+	// its meaning.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=2
+	Actions []AutoMergeAction `json:"actions,omitempty"`
 }
 
 // ManagementClusterSpec describes a cluster that applies orders: Flux pulls

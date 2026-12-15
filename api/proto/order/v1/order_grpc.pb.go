@@ -77,10 +77,14 @@ type OrderServiceClient interface {
 	// (POST /api/v1/orders/{id}/approve, docs/adr/0007-approval.md): the
 	// service merges it once its checks pass. PermissionDenied when the
 	// cluster has no approval rules, no rule matches the caller, or the
-	// caller placed the order; FailedPrecondition outside PROpen.
+	// caller placed the order; FailedPrecondition outside PROpen and
+	// TeardownPROpen. In TeardownPROpen it approves the teardown (#101):
+	// the service merges the delete-claim pull request.
 	ApproveOrder(ctx context.Context, in *ApproveOrderRequest, opts ...grpc.CallOption) (*Order, error)
 	// RejectOrder rejects it (POST /api/v1/orders/{id}/reject): the pull
-	// request is closed and the order ends Cancelled with the reason.
+	// request is closed and the order ends Cancelled with the reason. In
+	// TeardownPROpen the teardown pull request is closed and the order goes
+	// back to where the teardown started.
 	RejectOrder(ctx context.Context, in *RejectOrderRequest, opts ...grpc.CallOption) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).
@@ -294,10 +298,14 @@ type OrderServiceServer interface {
 	// (POST /api/v1/orders/{id}/approve, docs/adr/0007-approval.md): the
 	// service merges it once its checks pass. PermissionDenied when the
 	// cluster has no approval rules, no rule matches the caller, or the
-	// caller placed the order; FailedPrecondition outside PROpen.
+	// caller placed the order; FailedPrecondition outside PROpen and
+	// TeardownPROpen. In TeardownPROpen it approves the teardown (#101):
+	// the service merges the delete-claim pull request.
 	ApproveOrder(context.Context, *ApproveOrderRequest) (*Order, error)
 	// RejectOrder rejects it (POST /api/v1/orders/{id}/reject): the pull
-	// request is closed and the order ends Cancelled with the reason.
+	// request is closed and the order ends Cancelled with the reason. In
+	// TeardownPROpen the teardown pull request is closed and the order goes
+	// back to where the teardown started.
 	RejectOrder(context.Context, *RejectOrderRequest) (*Order, error)
 	// ListManagementClusters lists where orders can go
 	// (GET /api/v1/management-clusters).

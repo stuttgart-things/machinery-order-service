@@ -140,3 +140,32 @@ func TestMessagesApproval(t *testing.T) {
 		t.Errorf("without a UI the link is the pull request: %+v", got[0])
 	}
 }
+
+// TestMessagesTeardownApproval: the teardown's approval events (#101) are
+// messages of their own, tagged approval, pointing at the teardown's pull
+// request.
+func TestMessagesTeardownApproval(t *testing.T) {
+	o := order()
+	o.Status.Teardown = &v1alpha1.TeardownStatus{Attempt: 1, Delivery: &v1alpha1.DeliveryStatus{
+		PullRequest: &v1alpha1.PullRequest{Number: 9, URL: "https://github.com/o/r/pull/9"},
+	}}
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseTeardownPROpen, Time: metav1.Now(), Message: "teardown pull request; awaiting approval", Event: v1alpha1.EventTeardownAwaitingApproval},
+		{Phase: v1alpha1.PhaseTeardownPROpen, Time: metav1.Now(), Message: "teardown approved by user:default/pe (rule platform)", Event: v1alpha1.EventTeardownApproved},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "teardown rejected by user:default/pe (rule platform): still needed", Event: v1alpha1.EventTeardownRejected},
+	}
+	got := Messages(o, 0, "")
+	if len(got) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	if got[0].Severity != "warning" || got[0].URL != "https://github.com/o/r/pull/9" ||
+		!strings.HasSuffix(got[0].Tags, ",approval,teardownawaitingapproval") || !strings.Contains(got[0].Message, "waits for approval #9") {
+		t.Errorf("awaiting: %+v", got[0])
+	}
+	if got[1].Severity != "success" || !strings.Contains(got[1].Message, "teardown approved by user:default/pe") {
+		t.Errorf("approved: %+v", got[1])
+	}
+	if got[2].Severity != "error" || !strings.Contains(got[2].Message, "still needed") || !strings.HasPrefix(got[2].Tags, "order,ready,") {
+		t.Errorf("rejected: %+v", got[2])
+	}
+}

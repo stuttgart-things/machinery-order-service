@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
@@ -198,5 +199,145 @@ func TestApproveReject(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("clusters without approval: %v", out)
+	}
+}
+
+// TestApproveRejectTeardown: approve and reject act on the teardown pull
+// request in TeardownPROpen (#101), under rules with actions: [teardown].
+func TestApproveRejectTeardown(t *testing.T) {
+	s := newSetup(t, true)
+	ctx := context.Background()
+	alice := s.token(t, "alice", "backstage-team-platform")
+	pe := s.token(t, "pe", "backstage-team-platform")
+	carol := s.token(t, "carol", "backstage-team-platform")
+
+	get := func(id string) *v1alpha1.Order {
+		t.Helper()
+		o := &v1alpha1.Order{}
+		if err := s.c.Get(ctx, client.ObjectKey{Namespace: "orders", Name: id}, o); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	call := func(token, id, what string, body map[string]any) (int, map[string]any) {
+		t.Helper()
+		rec, out := s.do(t, "POST", "/api/v1/orders/"+id+"/"+what, token, body)
+		return rec.Code, out
+	}
+	errOf := func(out map[string]any) string { s, _ := out["error"].(string); return s }
+	approvable := func(token string) []any {
+		t.Helper()
+		rec, out := s.do(t, "GET", "/api/v1/orders?approvable=true", token, nil)
+		if rec.Code != 200 {
+			t.Fatalf("approvable: %d %v", rec.Code, out)
+		}
+		return out["items"].([]any)
+	}
+	// tornDown is an order of alice whose teardown (asked for by
+	// requester) has its pull request open.
+	tornDown := func(name, requester string) string {
+		t.Helper()
+		rec, out := s.do(t, "POST", "/api/v1/orders", alice, map[string]any{
+			"template": "native-vm-labda-vsphere", "managementCluster": "machinery",
+			"parameters": map[string]any{"name": name, "owner": "group:default/platform"},
+		})
+		if rec.Code != 201 {
+			t.Fatalf("order: %d %v", rec.Code, out)
+		}
+		id := out["metadata"].(map[string]any)["name"].(string)
+		o := get(id)
+		now := metav1.Now()
+		o.Spec.Teardown = &v1alpha1.TeardownRequest{Attempt: 1, RequestedBy: requester, RequestedAt: &now, Reason: "done"}
+		if err := s.c.Update(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		o = get(id)
+		o.Status.Phase = v1alpha1.PhaseTeardownPROpen
+		o.Status.Delivery = &v1alpha1.DeliveryStatus{CommitSHA: "abc123", PullRequest: &v1alpha1.PullRequest{Number: 1, State: "merged"}}
+		o.Status.Teardown = &v1alpha1.TeardownStatus{Attempt: 1, FromPhase: v1alpha1.PhaseReady, Delivery: &v1alpha1.DeliveryStatus{
+			CommitSHA: "def456", PullRequest: &v1alpha1.PullRequest{Number: 2, State: "open"},
+		}}
+		if err := s.c.Status().Update(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	mc := &v1alpha1.ManagementCluster{}
+	if err := s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.Approval = &v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{{Name: "platform", Groups: []string{"group:default/platform"}}}}
+	if err := s.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+
+	id := tornDown("t1", "user:default/carol")
+
+	// A rule without actions covers orders only.
+	if code, out := call(pe, id, "approve", nil); code != 403 || !strings.Contains(errOf(out), "actions: [teardown]") {
+		t.Errorf("no teardown rule: %d %v", code, out)
+	}
+	if got := approvable(pe); len(got) != 0 {
+		t.Errorf("approvable without a teardown rule: %v", got)
+	}
+
+	_ = s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc)
+	mc.Spec.Approval.Rules = append(mc.Spec.Approval.Rules, v1alpha1.ApprovalRule{
+		Name: "deletes", Groups: []string{"group:default/platform"}, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionTeardown},
+	})
+	if err := s.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nobody approves the teardown of their own order, nor one they asked
+	// for.
+	if code, out := call(alice, id, "approve", nil); code != 403 || !strings.Contains(errOf(out), "you placed this order") {
+		t.Errorf("orderer approves: %d %v", code, out)
+	}
+	if code, out := call(carol, id, "approve", nil); code != 403 || !strings.Contains(errOf(out), "you asked for this teardown") {
+		t.Errorf("requester approves: %d %v", code, out)
+	}
+	if got := approvable(pe); len(got) != 1 || got[0].(map[string]any)["metadata"].(map[string]any)["name"] != id {
+		t.Errorf("pe approvable: %v", got)
+	}
+	if got := approvable(carol); len(got) != 0 {
+		t.Errorf("carol approvable: %v", got)
+	}
+
+	if code, out := call(pe, id, "approve", map[string]any{"comment": "go"}); code != 202 {
+		t.Fatalf("approve: %d %v", code, out)
+	}
+	o := get(id)
+	if o.Spec.Decision != nil {
+		t.Errorf("the order's own decision was set: %+v", o.Spec.Decision)
+	}
+	d := o.Spec.Teardown.Decision
+	if d == nil || d.Decision != v1alpha1.DecisionApproved || d.By != "user:default/pe" || d.Rule != "deletes" || d.CommitSHA != "def456" {
+		t.Errorf("teardown decision %+v", d)
+	}
+	if code, out := call(pe, id, "approve", nil); code != 409 || !strings.Contains(errOf(out), "teardown was approved by user:default/pe already") {
+		t.Errorf("twice: %d %v", code, out)
+	}
+
+	// Whoever asked for the teardown may reject (withdraw) it without a
+	// rule, also after the approval.
+	if code, out := call(carol, id, "reject", map[string]any{"reason": "still needed"}); code != 202 {
+		t.Fatalf("requester rejects: %d %v", code, out)
+	}
+	if d := get(id).Spec.Teardown.Decision; d.Decision != v1alpha1.DecisionRejected || d.By != "user:default/carol" || d.Rule != "" {
+		t.Errorf("rejected %+v", d)
+	}
+	if code, out := call(pe, id, "reject", map[string]any{"reason": "again"}); code != 409 || !strings.Contains(errOf(out), "teardown was rejected") {
+		t.Errorf("reject twice: %d %v", code, out)
+	}
+
+	// A teardown whose pull request is no longer open: 409.
+	id2 := tornDown("t2", "user:default/alice")
+	o = get(id2)
+	o.Status.Teardown.Outcome = v1alpha1.TeardownWithdrawn
+	_ = s.c.Status().Update(ctx, o)
+	if code, out := call(pe, id2, "approve", nil); code != 409 || !strings.Contains(errOf(out), "not open") {
+		t.Errorf("closed teardown: %d %v", code, out)
 	}
 }

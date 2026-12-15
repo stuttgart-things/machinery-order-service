@@ -31,21 +31,50 @@ func Allows(r v1alpha1.ApprovalRule, by string, groups []string) bool {
 	return slices.ContainsFunc(groups, func(g string) bool { return slices.Contains(r.Groups, g) })
 }
 
+// AllowsAction reports whether rule r lets its approvers decide the
+// action; a rule without actions covers orders only (#101).
+func AllowsAction(r v1alpha1.ApprovalRule, action v1alpha1.AutoMergeAction) bool {
+	if len(r.Actions) == 0 {
+		return action == v1alpha1.ActionOrder
+	}
+	return slices.Contains(r.Actions, action)
+}
+
+// EnabledFor reports whether the cluster has an approval rule for the
+// action.
+func EnabledFor(mc *v1alpha1.ManagementCluster, action v1alpha1.AutoMergeAction) bool {
+	if !Enabled(mc) {
+		return false
+	}
+	return slices.ContainsFunc(mc.Spec.Approval.Rules, func(r v1alpha1.ApprovalRule) bool { return AllowsAction(r, action) })
+}
+
+// DisabledFor is the refusal when the cluster has approval rules, but none
+// for the action.
+func DisabledFor(mc string, action v1alpha1.AutoMergeAction) string {
+	if action == v1alpha1.ActionTeardown {
+		return fmt.Sprintf("approving teardowns through the API is not enabled for this cluster (no rule of ManagementCluster %s has actions: [teardown]); merge or close the pull request in GitHub", mc)
+	}
+	return Disabled(mc)
+}
+
 // Covers reports whether rule r covers the template.
 func Covers(r v1alpha1.ApprovalRule, template string) bool {
 	return len(r.Templates) == 0 || slices.Contains(r.Templates, template)
 }
 
-// Find returns the first rule of mc that lets by decide on an order of the
-// template, or nil and why none does.
-func Find(mc *v1alpha1.ManagementCluster, by string, groups []string, template string) (*v1alpha1.ApprovalRule, string) {
-	if !Enabled(mc) {
-		return nil, Disabled(mc.Name)
+// Find returns the first rule of mc that lets by decide the action on an
+// order of the template, or nil and why none does.
+func Find(mc *v1alpha1.ManagementCluster, action v1alpha1.AutoMergeAction, by string, groups []string, template string) (*v1alpha1.ApprovalRule, string) {
+	if !EnabledFor(mc, action) {
+		return nil, DisabledFor(mc.Name, action)
 	}
 	var why []string
 	for i := range mc.Spec.Approval.Rules {
 		r := mc.Spec.Approval.Rules[i]
 		switch {
+		case !AllowsAction(r, action):
+			why = append(why, fmt.Sprintf("%s: not for %ss", r.Name, action))
 		case !Allows(r, by, groups):
 			why = append(why, fmt.Sprintf("%s: not for %s", r.Name, by))
 		case !Covers(r, template):
@@ -91,6 +120,23 @@ func SelfApproval(o *v1alpha1.Order, owner, by string) string {
 		return "you placed this order: someone else approves it (rejecting withdraws it)"
 	case owner == by:
 		return "this order is yours (owner " + owner + "): someone else approves it"
+	}
+	return ""
+}
+
+// SelfApprovalTeardown is SelfApproval for the teardown of o (#101): the
+// orderer and the owner do not approve it, and neither does whoever asked
+// for the teardown. Rejecting is fine: it withdraws the teardown.
+func SelfApprovalTeardown(o *v1alpha1.Order, owner, by string) string {
+	switch {
+	case by == "":
+		return "approving needs a caller identity"
+	case o.Spec.Teardown != nil && by == o.Spec.Teardown.RequestedBy:
+		return "you asked for this teardown: someone else approves it (rejecting withdraws it)"
+	case by == o.Spec.RequestedBy:
+		return "you placed this order: someone else approves its teardown"
+	case owner == by:
+		return "this order is yours (owner " + owner + "): someone else approves its teardown"
 	}
 	return ""
 }

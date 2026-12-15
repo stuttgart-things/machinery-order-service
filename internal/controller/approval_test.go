@@ -2,11 +2,13 @@ package controller_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
@@ -179,5 +181,152 @@ func TestApproval(t *testing.T) {
 	}
 	if !rejected {
 		t.Errorf("no rejected message: %+v", e.sent.For("ord-00000000ap03"))
+	}
+}
+
+// decideTeardown sets spec.teardown.decision as the API does (#101).
+func (e *env) decideTeardown(t *testing.T, name, decision, by, rule, comment string) {
+	t.Helper()
+	ctx := context.Background()
+	o := &v1alpha1.Order{}
+	if err := e.c.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, o); err != nil {
+		t.Fatal(err)
+	}
+	// the controller writes the order too: retry on a conflict
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := e.c.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, o); err != nil {
+			return err
+		}
+		d := &v1alpha1.OrderDecision{Decision: decision, By: by, At: metav1.Now(), Rule: rule, Comment: comment}
+		if decision == v1alpha1.DecisionApproved {
+			d.CommitSHA = o.Status.Teardown.Delivery.CommitSHA
+		}
+		o.Spec.Teardown.Decision = d
+		return e.c.Update(ctx, o)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTeardownApproval: an approved teardown is merged by the service once
+// its checks pass; a rejected one is closed and the order goes back to
+// Ready (#101).
+func TestTeardownApproval(t *testing.T) {
+	e := start(t)
+	e.cluster(t, false)
+	ctx := context.Background()
+	readyOrder(t, e, "ord-00000000td01", "td-ok")
+	readyOrder(t, e, "ord-00000000td02", "td-no")
+	mc := &v1alpha1.ManagementCluster{}
+	if err := e.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.Approval = &v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{
+		{Name: "platform", Groups: []string{"group:default/platform"}},
+		{Name: "deletes", Groups: []string{"group:default/platform"}, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionTeardown}},
+	}}
+	if err := e.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+	tdCond := func(reason, contains string) func(*v1alpha1.Order) bool {
+		return func(o *v1alpha1.Order) bool {
+			c := meta.FindStatusCondition(o.Status.Conditions, controller.ConditionTeardownApproval)
+			return c != nil && c.Reason == reason && strings.Contains(c.Message, contains)
+		}
+	}
+
+	// Approve: awaiting approval, then the comment, the note, the merge.
+	requestTeardown(t, e, "ord-00000000td01", 1, nil)
+	o := e.wait(t, "ord-00000000td01", "TeardownPROpen", phase(v1alpha1.PhaseTeardownPROpen))
+	last := o.Status.History[len(o.Status.History)-1]
+	if last.Event != v1alpha1.EventTeardownAwaitingApproval || !strings.HasSuffix(last.Message, "awaiting approval") {
+		t.Errorf("TeardownPROpen entry %+v", last)
+	}
+	pr := pullOn(e, "delete-claim/td-ok-vm")
+	if !strings.Contains(pr.Body, "**Approval:**") || !strings.Contains(pr.Body, "actions: [teardown]") {
+		t.Errorf("PR body:\n%s", pr.Body)
+	}
+	e.git.SetChecks(pr.HeadSHA, githubfake.Check{Name: "validate", Status: "in_progress"})
+	e.decideTeardown(t, "ord-00000000td01", v1alpha1.DecisionApproved, "user:default/pe", "deletes", "bye")
+	o = e.wait(t, "ord-00000000td01", "waiting for checks", tdCond("Waiting", "validate"))
+	if !strings.HasPrefix(o.Status.Message, "teardown pull request ") || !strings.HasSuffix(o.Status.Message, "; approval: waiting for checks: validate") {
+		t.Errorf("message %q", o.Status.Message)
+	}
+	if p := pullOn(e, "delete-claim/td-ok-vm"); p.Merged || len(p.Comments) != 1 || !strings.Contains(p.Comments[0], "**Approved** by `user:default/pe`") ||
+		!strings.Contains(p.Comments[0], "**deletes**") {
+		t.Errorf("before the checks passed: merged %v, comments %q", p.Merged, p.Comments)
+	}
+	if c := meta.FindStatusCondition(o.Status.Conditions, controller.ConditionApproval); c != nil {
+		t.Errorf("the order's own approval condition was set: %+v", c)
+	}
+	e.git.SetChecks(pr.HeadSHA, githubfake.Check{Name: "validate", Status: "completed", Conclusion: "success"})
+	o = e.wait(t, "ord-00000000td01", "TearingDown", phase(v1alpha1.PhaseTearingDown))
+	if c := meta.FindStatusCondition(o.Status.Conditions, controller.ConditionTeardownApproval); c == nil || c.Reason != "Merged" ||
+		!strings.Contains(c.Message, "teardown merged after approval by user:default/pe (merge, rule deletes, 1 checks passed)") {
+		t.Errorf("condition %+v", c)
+	}
+	notes := 0
+	for _, h := range o.Status.History {
+		if h.Event == v1alpha1.EventTeardownApproved {
+			notes++
+			if h.Phase != v1alpha1.PhaseTeardownPROpen || h.Message != "teardown approved by user:default/pe (rule deletes): bye" {
+				t.Errorf("approved entry %+v", h)
+			}
+		}
+	}
+	if notes != 1 {
+		t.Errorf("approved entries: %d in %+v", notes, o.Status.History)
+	}
+	var titles []string
+	for _, m := range e.sent.For("ord-00000000td01") {
+		titles = append(titles, m.Title)
+	}
+	if got := strings.Join(titles, "|"); !strings.Contains(got, "Teardown of order ord-00000000td01 waits for approval") ||
+		!strings.Contains(got, "Teardown of order ord-00000000td01 approved") {
+		t.Errorf("messages %q", got)
+	}
+
+	// Reject: comment, closed, branch gone, back to Ready with the reason.
+	requestTeardown(t, e, "ord-00000000td02", 1, nil)
+	e.wait(t, "ord-00000000td02", "TeardownPROpen", phase(v1alpha1.PhaseTeardownPROpen))
+	// a check that never ends keeps the approved teardown from merging
+	e.git.SetChecks(pullOn(e, "delete-claim/td-no-vm").HeadSHA, githubfake.Check{Name: "validate", Status: "in_progress"})
+	e.decideTeardown(t, "ord-00000000td02", v1alpha1.DecisionApproved, "user:default/pe", "deletes", "")
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		o = &v1alpha1.Order{}
+		if err := e.c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "ord-00000000td02"}, o); err != nil {
+			return err
+		}
+		o.Spec.Teardown.Decision.CommitSHA = "0123456789abcdef"
+		return e.c.Update(ctx, o)
+	})
+	if err == nil || !strings.Contains(err.Error(), "teardown.decision is immutable") {
+		t.Fatalf("the CRD let a teardown approval change: %v", err)
+	}
+	e.decideTeardown(t, "ord-00000000td02", v1alpha1.DecisionRejected, "user:default/pe", "deletes", "still needed")
+	o = e.wait(t, "ord-00000000td02", "rejected", func(o *v1alpha1.Order) bool {
+		return o.Status.Phase == v1alpha1.PhaseReady && o.Status.Teardown != nil && o.Status.Teardown.Outcome == v1alpha1.TeardownWithdrawn
+	})
+	last = o.Status.History[len(o.Status.History)-1]
+	if last.Event != v1alpha1.EventTeardownRejected || last.Message != "teardown rejected by user:default/pe (rule deletes): still needed; teardown pull request closed" {
+		t.Errorf("Ready entry %+v", last)
+	}
+	p := pullOn(e, "delete-claim/td-no-vm")
+	if p.State != "closed" || p.Merged || !slices.ContainsFunc(p.Comments, func(c string) bool {
+		return strings.Contains(c, "**Rejected** by `user:default/pe`") && strings.Contains(c, "still needed")
+	}) {
+		t.Errorf("rejected PR %+v", p)
+	}
+	if slices.Contains(e.git.Branches(), "delete-claim/td-no-vm") {
+		t.Error("the branch of the rejected teardown is still there")
+	}
+
+	// A new attempt starts without the old decision.
+	requestTeardown(t, e, "ord-00000000td02", 2, nil)
+	o = e.wait(t, "ord-00000000td02", "TeardownPROpen again", func(o *v1alpha1.Order) bool {
+		return o.Status.Phase == v1alpha1.PhaseTeardownPROpen && o.Status.Teardown.Attempt == 2
+	})
+	if c := meta.FindStatusCondition(o.Status.Conditions, controller.ConditionTeardownApproval); c != nil {
+		t.Errorf("attempt 2 carries the old decision's condition: %+v", c)
 	}
 }

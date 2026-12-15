@@ -143,6 +143,23 @@ spec:
                         ApprovalRule lets some users and groups approve or reject some
                         templates' orders.
                       properties:
+                        actions:
+                          description: |-
+                            Actions the rule lets its approvers decide: order (the order's own
+                            pull request) and teardown (its delete-claim pull request, #101).
+                            Empty = [order], so a rule written before teardown approval keeps
+                            its meaning.
+                          items:
+                            description: |-
+                              AutoMergeAction is what a rule lets the service merge (auto-merge) or
+                              its approvers decide (approval).
+                            enum:
+                            - order
+                            - teardown
+                            type: string
+                          maxItems: 2
+                          type: array
+                          x-kubernetes-list-type: set
                         groups:
                           description: |-
                             Groups are the approver's groups (group:default/<name>), from the
@@ -201,8 +218,9 @@ spec:
                             teardown (its delete-claim pull request, docs/adr/0003-teardown.md).
                             Empty = [order].
                           items:
-                            description: AutoMergeAction is what a rule lets the service
-                              merge.
+                            description: |-
+                              AutoMergeAction is what a rule lets the service merge (auto-merge) or
+                              its approvers decide (approval).
                             enum:
                             - order
                             - teardown

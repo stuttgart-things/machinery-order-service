@@ -409,6 +409,49 @@ spec:
                     required:
                     - rule
                     type: object
+                  decision:
+                    description: |-
+                      Decision is an approval or rejection of this attempt's delete-claim
+                      pull request through the API while it is open
+                      (POST /api/v1/orders/{id}/approve|reject in TeardownPROpen, #101,
+                      docs/adr/0007-approval.md). Approved: the service merges it once its
+                      checks pass; Rejected: it closes it and the order goes back to the
+                      phase the teardown started from. CommitSHA is the teardown's commit.
+                    properties:
+                      at:
+                        format: date-time
+                        type: string
+                      by:
+                        description: By is the approver or rejecter (user:default/<name>),
+                          from the token.
+                        type: string
+                      comment:
+                        description: Comment is the approver's comment or the rejection's
+                          reason.
+                        maxLength: 500
+                        type: string
+                      commitSHA:
+                        description: |-
+                          CommitSHA is the order's commit (status.delivery.commitSHA) when it
+                          was approved: the service merges only while the pull request's head
+                          is this commit, so nothing pushed after the approval is merged
+                          unseen.
+                        type: string
+                      decision:
+                        enum:
+                        - Approved
+                        - Rejected
+                        type: string
+                      rule:
+                        description: |-
+                          Rule is the ManagementCluster's approval rule that allowed it; empty
+                          when the orderer rejected their own order.
+                        type: string
+                    required:
+                    - at
+                    - by
+                    - decision
+                    type: object
                   reason:
                     description: Reason is shown in the pull request body.
                     maxLength: 500
@@ -445,6 +488,13 @@ spec:
               rule: '!has(oldSelf.decision) || (has(self.decision) && (self.decision
                 == oldSelf.decision || (oldSelf.decision.decision == ''Approved''
                 && self.decision.decision == ''Rejected'')))'
+            - message: teardown.decision is immutable once set within an attempt;
+                only an approval may be followed by a rejection
+              rule: '!has(oldSelf.teardown) || !has(oldSelf.teardown.decision) ||
+                (has(self.teardown) && (self.teardown.attempt != oldSelf.teardown.attempt
+                || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision
+                || (oldSelf.teardown.decision.decision == ''Approved'' && self.teardown.decision.decision
+                == ''Rejected'')))))'
           status:
             description: OrderStatus is where the order stands.
             properties:
@@ -583,11 +633,15 @@ spec:
                     event:
                       description: |-
                         Event names what happened beyond the phase (AwaitingApproval,
-                        Approved, Rejected), so notifications can tell them apart.
+                        Approved, Rejected, and the same for teardowns), so notifications can
+                        tell them apart.
                       enum:
                       - AwaitingApproval
                       - Approved
                       - Rejected
+                      - TeardownAwaitingApproval
+                      - TeardownApproved
+                      - TeardownRejected
                       type: string
                     message:
                       type: string

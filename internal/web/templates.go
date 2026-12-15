@@ -179,7 +179,7 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
       {{with .MergeSHA}}<dt>Merge</dt><dd><code>{{short .}}</code></dd>{{end}}
     {{end}}
     {{with .Status.Teardown}}{{with .Delivery}}{{with .PullRequest}}<dt>Teardown</dt><dd><a href="{{.URL}}" target="_blank" rel="noopener">#{{.Number}}</a> <span class="muted">{{.State}}</span></dd>{{end}}{{end}}{{with .Outcome}}<dt>Teardown outcome</dt><dd>{{.}}</dd>{{end}}{{end}}
-    {{with .Spec.Teardown}}{{with .Reason}}<dt>Teardown reason</dt><dd>{{.}}</dd>{{end}}{{end}}
+    {{with .Spec.Teardown}}{{with .Reason}}<dt>Teardown reason</dt><dd>{{.}}</dd>{{end}}{{with .Decision}}<dt>Teardown {{.Decision}}</dt><dd><code>{{.By}}</code>{{with .Rule}} <span class="muted">rule {{.}}</span>{{end}}{{with .Comment}} &mdash; {{.}}{{end}}</dd>{{end}}{{end}}
     {{with .Status.Flux}}<dt>Flux</dt><dd><code>{{.LastAppliedRevision}}</code></dd>{{end}}
     {{with .Status.XRRef}}<dt>XR</dt><dd><code>{{.Kind}} {{if .Namespace}}{{.Namespace}}/{{end}}{{.Name}}</code></dd>{{end}}
     {{$gone := eq .Status.Phase "Deleted"}}{{with .Status.Live}}<dt>Live</dt><dd>{{if .Ready}}<span class="pill ok">Ready</span>{{else if .Found}}<span class="pill busy">building</span>{{else if $gone}}<span class="pill muted">gone</span>{{else}}<span class="muted">not seen by machinery yet</span>{{end}} {{with .Address}}<code>{{.}}</code>{{end}} <span class="muted">{{.StatusMessage}}{{if and $gone .LastSeenAt}}last seen {{.LastSeenAt.UTC.Format "2006-01-02 15:04:05"}}{{end}}</span></dd>
@@ -206,24 +206,25 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
   <div class="result"></div>
 </form>
 {{end}}
-{{if or .CanApprove .CanReject}}
-<h2>Approval</h2>
-<p class="muted">Approve: the service merges the pull request once its checks pass. Reject: it closes the pull request and cancels the order. Both are recorded with your name in the history and on the pull request.</p>
+{{if or .CanApprove .CanReject}}{{$td := eq .Order.Status.Phase "TeardownPROpen"}}
+<h2>{{if $td}}Teardown approval{{else}}Approval{{end}}</h2>
+{{if $td}}<p class="muted">Approve: the service merges the teardown pull request once its checks pass, and the resource is <strong>deleted</strong>. Reject: it closes the teardown pull request and the order stays as it is. Both are recorded with your name in the history and on the pull request.</p>
+{{else}}<p class="muted">Approve: the service merges the pull request once its checks pass. Reject: it closes the pull request and cancels the order. Both are recorded with your name in the history and on the pull request.</p>{{end}}
 {{if .CanApprove}}
-<form hx-post="ui/orders/{{.Order.Name}}/approve" hx-target="#detail" hx-confirm="Approve this order? The service merges its pull request once its checks pass."
+<form hx-post="ui/orders/{{.Order.Name}}/approve" hx-target="#detail" hx-confirm="{{if $td}}Approve this teardown? The service merges its pull request once its checks pass and the resource is deleted.{{else}}Approve this order? The service merges its pull request once its checks pass.{{end}}"
       ` + swapErrors + `>
   <input type="hidden" name="resourceVersion" value="{{.Order.ResourceVersion}}">
   <input type="text" name="comment" maxlength="500" placeholder="Comment (optional)">
-  <button type="submit">Approve</button>
+  <button {{if $td}}class="danger" {{end}}type="submit">{{if $td}}Approve teardown{{else}}Approve{{end}}</button>
   <div class="result"></div>
 </form>
 {{end}}
 {{if .CanReject}}
-<form hx-post="ui/orders/{{.Order.Name}}/reject" hx-target="#detail" hx-confirm="Reject this order? Its pull request is closed and the order cancelled."
+<form hx-post="ui/orders/{{.Order.Name}}/reject" hx-target="#detail" hx-confirm="{{if $td}}Reject this teardown? Its pull request is closed and the order stays.{{else}}Reject this order? Its pull request is closed and the order cancelled.{{end}}"
       ` + swapErrors + `>
   <input type="hidden" name="resourceVersion" value="{{.Order.ResourceVersion}}">
   <input type="text" name="reason" maxlength="500" required placeholder="Reason (required)">
-  <button class="danger" type="submit">Reject</button>
+  <button {{if not $td}}class="danger" {{end}}type="submit">{{if $td}}Reject teardown{{else}}Reject{{end}}</button>
   <div class="result"></div>
 </form>
 {{end}}

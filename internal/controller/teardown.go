@@ -11,6 +11,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/approval"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 )
@@ -62,6 +63,12 @@ func (r *OrderReconciler) startTeardown(ctx context.Context, o *v1alpha1.Order) 
 			"(rule `%s` of ManagementCluster %s, asked for by %s). Close it to stop the teardown.\n",
 			am.Rule, mc.Name, t.RequestedBy)
 	}
+	approvable := approval.EnabledFor(mc, v1alpha1.ActionTeardown)
+	if approvable {
+		body += fmt.Sprintf("\n**Approval:** approve or reject the teardown of order `%s` through machinery-order-service "+
+			"(rules of ManagementCluster %s with `actions: [teardown]`); the service then merges or closes this pull request. Merging or closing it here works as well.\n",
+			o.Name, mc.Name)
+	}
 	req := delivery.Request{
 		Repository: d.Repository, BaseBranch: d.BaseBranch, Branch: conv.Branch,
 		Title: conv.Title, Body: body, OrderID: o.Name, Labels: []string{intake.TeardownLabel},
@@ -83,12 +90,18 @@ func (r *OrderReconciler) startTeardown(ctx context.Context, o *v1alpha1.Order) 
 		Kustomizations: res.Kustomizations,
 	}
 	o.Status.Teardown = ts
+	// a decision on an earlier attempt says nothing about this one
+	meta.RemoveStatusCondition(&o.Status.Conditions, ConditionTeardownApproval)
 	msg := "teardown pull request " + res.PRURL
 	if t.RequestedBy == ServiceRequester {
 		msg += " (" + t.Reason + ")"
 	}
 	r.setTeardown(o, metav1.ConditionUnknown, "PROpen", msg)
-	SetPhase(o, v1alpha1.PhaseTeardownPROpen, msg)
+	if approvable && t.AutoMerge == nil {
+		SetPhaseEvent(o, v1alpha1.PhaseTeardownPROpen, v1alpha1.EventTeardownAwaitingApproval, msg+"; awaiting approval")
+	} else {
+		SetPhase(o, v1alpha1.PhaseTeardownPROpen, msg)
+	}
 	return ctrl.Result{RequeueAfter: r.PRPoll}, nil
 }
 
@@ -130,6 +143,10 @@ func (r *OrderReconciler) followTeardownPR(ctx context.Context, o *v1alpha1.Orde
 		r.setTeardown(o, metav1.ConditionFalse, "Withdrawn", "teardown pull request closed without a merge")
 		SetPhase(o, from, "teardown withdrawn: pull request closed without a merge")
 		return ctrl.Result{}, nil
+	}
+	if t := o.Spec.Teardown; t != nil && t.Decision != nil && t.Attempt == ts.Attempt {
+		// approved or rejected through the API (#101)
+		return r.teardownDecided(ctx, o, pr)
 	}
 	if t := o.Spec.Teardown; t != nil && t.AutoMerge != nil {
 		return r.autoMerge(ctx, o, pr, mergeJob{
