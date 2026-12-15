@@ -169,3 +169,41 @@ func TestMessagesTeardownApproval(t *testing.T) {
 		t.Errorf("rejected: %+v", got[2])
 	}
 }
+
+// #98: a note within PROpen or Ready (an unverified capability, a new
+// owner) is no second phase message; events within a phase still are.
+func TestMessagesSkipNotes(t *testing.T) {
+	o := order()
+	history(o, v1alpha1.PhaseOrdered, v1alpha1.PhasePlaced, v1alpha1.PhasePROpen)
+	o.Status.History[2].Event = v1alpha1.EventAwaitingApproval
+	history(o, v1alpha1.PhasePROpen) // capabilities.Unverified
+	got := Messages(o, 0, "")
+	if len(got) != 1 || got[0].Seq != 2 || !strings.Contains(got[0].Title, "waits for approval") {
+		t.Fatalf("PROpen with a note: %+v", got)
+	}
+	o.Status.History = append(o.Status.History, v1alpha1.PhaseTransition{Phase: v1alpha1.PhasePROpen, Time: metav1.Now(),
+		Message: "approved by user:default/anna", Event: v1alpha1.EventApproved})
+	if got := Messages(o, 4, ""); len(got) != 1 || !strings.Contains(got[0].Title, "approved") {
+		t.Fatalf("event within PROpen: %+v", got)
+	}
+
+	history(o, v1alpha1.PhaseMerged, v1alpha1.PhaseApplied, v1alpha1.PhaseReady, v1alpha1.PhaseReady) // owner taken from the XR
+	got = Messages(o, 5, "")
+	if len(got) != 1 || got[0].Seq != 7 || got[0].Phase != v1alpha1.PhaseReady {
+		t.Fatalf("Ready with a note: %+v", got)
+	}
+	if got := Messages(o, 8, ""); got != nil {
+		t.Fatalf("the note alone: %+v", got)
+	}
+}
+
+// #100: an order whose status was rebuilt from git after a restore (phase
+// Recovered in its timeline) does not announce Ready again.
+func TestMessagesRestored(t *testing.T) {
+	o := order()
+	history(o, v1alpha1.PhaseRecovered, v1alpha1.PhaseBuilding, v1alpha1.PhaseReady, v1alpha1.PhaseFailed)
+	got := Messages(o, 0, "")
+	if len(got) != 1 || got[0].Phase != v1alpha1.PhaseFailed {
+		t.Fatalf("%+v", got)
+	}
+}

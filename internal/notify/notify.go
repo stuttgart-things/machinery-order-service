@@ -115,12 +115,41 @@ func Messages(o *v1alpha1.Order, from int, uiURL string) []Message {
 	var out []Message
 	for i := min(from, len(o.Status.History)); i < len(o.Status.History); i++ {
 		h := o.Status.History[i]
+		if IsNote(o.Status.History, i) {
+			continue
+		}
 		if m, ok := message(o, h, uiURL); ok {
 			m.Seq, m.Phase = i, h.Phase
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// IsNote reports whether timeline entry i is a note within its phase (an
+// unverified capability, a new owner; #98) rather than a phase change or an
+// event: SetPhase never records the same phase twice in a row, so an entry
+// without an event that repeats the previous entry's phase is a note. The
+// UI's timeline reads it the same way. Notes are not announced.
+func IsNote(history []v1alpha1.PhaseTransition, i int) bool {
+	return i > 0 && i < len(history) && history[i].Event == "" && history[i].Phase == history[i-1].Phase
+}
+
+// Rebuilt reports whether o's status was rebuilt from git instead of
+// followed from the order on: recovered (spec.recovered, #4823) or restored
+// from a backup without its status (#100; the controller then records phase
+// Recovered). Its pull request and Ready were announced before, so they are
+// not announced again.
+func Rebuilt(o *v1alpha1.Order) bool {
+	if o.Spec.Recovered != nil {
+		return true
+	}
+	for _, h := range o.Status.History {
+		if h.Phase == v1alpha1.PhaseRecovered {
+			return true
+		}
+	}
+	return false
 }
 
 func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Message, bool) {
@@ -141,7 +170,7 @@ func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Messa
 	}
 	switch h.Phase {
 	case v1alpha1.PhasePROpen:
-		if o.Spec.Recovered != nil {
+		if Rebuilt(o) {
 			// rebuilt from git: the PR was announced when it was opened
 			return m, false
 		}
@@ -153,7 +182,7 @@ func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Messa
 		}
 		m.Message = fmt.Sprintf("%s waits for its pull request%s.", what, prText(pr, o.Spec.AutoMerge != nil))
 	case v1alpha1.PhaseReady:
-		if o.Spec.Recovered != nil {
+		if Rebuilt(o) {
 			// it was Ready before the Order was rebuilt
 			return m, false
 		}
