@@ -72,6 +72,9 @@ const (
 	// ConditionApproval: where an approval or rejection through the API
 	// stands (spec.decision, docs/adr/0007-approval.md).
 	ConditionApproval = "Approval"
+	// ConditionTeardownApproval: the same for the teardown's pull request
+	// (spec.teardown.decision, #101).
+	ConditionTeardownApproval = "TeardownApproval"
 )
 
 // conflictRetry is how soon a reconcile runs again after its status update

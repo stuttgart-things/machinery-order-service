@@ -458,14 +458,13 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 	if am := o.Spec.AutoMerge; am != nil {
 		out.AutoMergeRule = am.Rule
 	}
-	if d := o.Spec.Decision; d != nil {
-		out.Decision = &orderv1.Decision{Decision: d.Decision, By: d.By, At: ts(&d.At), Rule: d.Rule, Comment: d.Comment, CommitSha: d.CommitSHA}
-	}
+	out.Decision = decision(o.Spec.Decision)
 	if t := o.Spec.Teardown; t != nil {
 		td := &orderv1.Teardown{Attempt: int32(t.Attempt), RequestedBy: t.RequestedBy, Reason: t.Reason}
 		if t.AutoMerge != nil {
 			td.AutoMergeRule = t.AutoMerge.Rule
 		}
+		td.Decision = decision(t.Decision)
 		if st := o.Status.Teardown; st != nil && st.Attempt == t.Attempt {
 			td.Outcome = st.Outcome
 			td.PullRequest = pullRequest(st.Delivery)
@@ -503,4 +502,11 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 		out.Rendered = r
 	}
 	return out
+}
+
+func decision(d *v1alpha1.OrderDecision) *orderv1.Decision {
+	if d == nil {
+		return nil
+	}
+	return &orderv1.Decision{Decision: d.Decision, By: d.By, At: ts(&d.At), Rule: d.Rule, Comment: d.Comment, CommitSha: d.CommitSHA}
 }

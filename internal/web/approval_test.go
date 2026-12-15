@@ -72,3 +72,41 @@ func TestApproveRejectButtons(t *testing.T) {
 		t.Errorf("after the approval:\n%s", rec.Body)
 	}
 }
+
+// TestApproveTeardownButtons: in TeardownPROpen the page offers the
+// teardown's approval (#101) to an approver under a teardown rule, and says
+// that approving deletes.
+func TestApproveTeardownButtons(t *testing.T) {
+	iss := authtest.NewIssuer(t)
+	a, err := auth.New(auth.Config{Issuer: iss.URL(), Audiences: []string{"x"}, CAFile: iss.CAFile, TrustForwardedUser: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := order("ord-t", "user:default/bob", v1alpha1.PhaseTeardownPROpen)
+	o.Spec.Rendered.Parameters = &runtime.RawExtension{Raw: []byte(`{"owner":"group:default/platform"}`)}
+	o.Spec.Teardown = &v1alpha1.TeardownRequest{Attempt: 1, RequestedBy: "user:default/bob", Reason: "done"}
+	o.Status.Teardown = &v1alpha1.TeardownStatus{Attempt: 1, Delivery: &v1alpha1.DeliveryStatus{
+		CommitSHA: "def456", PullRequest: &v1alpha1.PullRequest{Number: 2, URL: "https://github.com/o/r/pull/2", State: "open"},
+	}}
+	mc := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "machinery"}, Spec: v1alpha1.ManagementClusterSpec{
+		Approval: &v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{{
+			Name: "deletes", Groups: []string{"group:default/platform"}, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionTeardown},
+		}}},
+	}}
+	h, _ := handler(t, a, o, mc)
+
+	claims := iss.Claims("x")
+	claims["preferred_username"] = "pe"
+	claims[auth.ZitadelRolesClaim] = map[string]any{"backstage-team-platform": map[string]any{}}
+	pe := map[string]string{"Authorization": "Bearer " + iss.Sign(t, claims)}
+	bob := map[string]string{"X-Forwarded-User": "bob@sthings.example"}
+
+	_, body := get(t, h, "/orders/ui/orders/ord-t", pe)
+	if !strings.Contains(body, "Teardown approval") || !strings.Contains(body, "Approve teardown") || !strings.Contains(body, "deleted") {
+		t.Fatalf("the approver sees no teardown approval:\n%s", body)
+	}
+	_, own := get(t, h, "/orders/ui/orders/ord-t", bob)
+	if strings.Contains(own, "ord-t/approve") || !strings.Contains(own, "ord-t/reject") {
+		t.Errorf("bob asked for the teardown: reject (withdraw) only\n%s", own)
+	}
+}

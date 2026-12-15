@@ -104,6 +104,11 @@ API (`apiRunnable`, every replica).
   `Approved`, then `mergeWhenGreen`, the code path shared with auto-merge,
   only while the PR head is `spec.decision.commitSHA`). `PhaseTransition.event`
   (`AwaitingApproval`, `Approved`, `Rejected`) drives `notify.Messages`.
+  Teardowns (#101): in `TeardownPROpen` the same endpoints decide the
+  delete-claim PR (`api.DecisionAction`; rules need `actions: [teardown]`,
+  `approval.AllowsAction`/`SelfApprovalTeardown`) → `spec.teardown.decision`;
+  controller `teardownDecided` (reject = close, back to `FromPhase`, event
+  `TeardownRejected`; approve = `approvedPR`, condition `TeardownApproval`).
 - `internal/grpcapi` - gRPC API (`api/proto/order/v1`, generated code next to
   the .proto, `GRPC_PORT` 9090) on top of `internal/api`'s `Server`
   (`Identify`, `Create`, `List`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Hub`); no rules of

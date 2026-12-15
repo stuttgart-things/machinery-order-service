@@ -64,12 +64,12 @@ on the base branch.
 | Method | Path | |
 |---|---|---|
 | `POST` | `/api/v1/orders` | `{"template", "managementCluster", "parameters", "reason", "autoMerge"}` → 201 Order, already `Ordered` with a message on what follows, `Location` header. Without `managementCluster` the service places the order ([Placement](#placement)): `spec.placement.placedBy: service`, 409 when no cluster takes it for the caller. 403 when a caller who is no admin names a cluster not open to it (`orderRoles`). 400 with `fields` when claim-machinery-api rejects parameters, 400 with the valid names for an unknown cluster, 409 for a cordoned or not ready cluster, 400 (field `managementCluster`) when the cluster does not offer the rendered XR's kind/version, 403 when `autoMerge` matches no rule of the cluster |
-| `GET` | `/api/v1/orders` | `?mine=true`, `?phase=`, `?cluster=`, `?all=true`, `?approvable=true` (the `PROpen` orders the caller may approve now, [Approval](#approval)); without the rendered files. Only the orders the caller may see (below). `Dismissed` orders only with `?phase=Dismissed` or `?all=true` |
+| `GET` | `/api/v1/orders` | `?mine=true`, `?phase=`, `?cluster=`, `?all=true`, `?approvable=true` (the `PROpen` orders and `TeardownPROpen` teardowns the caller may approve now, [Approval](#approval); the phase tells them apart); without the rendered files. Only the orders the caller may see (below). `Dismissed` orders only with `?phase=Dismissed` or `?all=true` |
 | `GET` | `/api/v1/orders/watch` | Server-Sent Events, `event: order` with `{"type", "order"}`, same filters and visibility; an order turning `Dismissed` is sent once more (so a client drops it). The options of gRPC `WatchOrders`: `?order_id=` follows one order (404 before the stream when the caller may not see it, like `GET /api/v1/orders/{id}`); `?until_phases=PROpen,Ready` (with `order_id`, known phases, 400 otherwise) ends the stream after the event in which the order reaches one of them, and `Cancelled`, `Failed`, `Dismissed` and deletion always end a watch on `order_id`; an order already there is sent once and the stream ends. `?send_initial=true` sends the matching orders as they are now (`ADDED`; the list leaves `Dismissed` out), then type `SYNCED` (`"order": null`), then the changes; `?resource_version=` with it sends only the orders changed after it |
 | `GET` | `/api/v1/orders/{id}` | one order with its files; 404 when the caller may not see it |
 | `POST` | `/api/v1/orders/{id}/cancel` | `{"resourceVersion"}` optional: 409 when the order moved. Only before the merge, by whoever may see it |
-| `POST` | `/api/v1/orders/{id}/approve` | `{"comment", "resourceVersion"}` → 202: the service merges the pull request once its checks pass ([Approval](#approval)). Only in `PROpen` and once (409); 403 when the cluster has no `spec.approval.rules`, no rule matches the caller, or the caller placed the order (or is its owner) |
-| `POST` | `/api/v1/orders/{id}/reject` | `{"reason", "resourceVersion"}` → 202, `reason` required: the service closes the pull request with a comment, the order ends `Cancelled`. Only in `PROpen` (409); 403 without approval rules or a matching rule; the orderer may always reject their own order |
+| `POST` | `/api/v1/orders/{id}/approve` | `{"comment", "resourceVersion"}` → 202: the service merges the pull request once its checks pass ([Approval](#approval)). Only in `PROpen` and once (409); 403 when the cluster has no `spec.approval.rules`, no rule matches the caller, or the caller placed the order (or is its owner). In `TeardownPROpen` it approves the teardown (rules with `actions: [teardown]`; also 403 for whoever asked for the teardown) |
+| `POST` | `/api/v1/orders/{id}/reject` | `{"reason", "resourceVersion"}` → 202, `reason` required: the service closes the pull request with a comment, the order ends `Cancelled`. Only in `PROpen` (409); 403 without approval rules or a matching rule; the orderer may always reject their own order. In `TeardownPROpen` it closes the teardown pull request and the order goes back to where the teardown started; whoever asked for the teardown may always reject it |
 | `POST` | `/api/v1/orders/{id}/teardown` | `{"reason", "autoMerge", "resourceVersion"}` → 202. Only merged orders, by whoever may see them; 409 before the merge, while a teardown runs or after one completed; 403 when `autoMerge` is asked by someone other than the orderer or matches no rule with `actions: [teardown]` |
 | `POST` | `/api/v1/orders/{id}/dismiss` | `{"reason", "resourceVersion"}` optional → 200 Order in `Dismissed` (again 200 when it is already). Only `Failed` or `Cancelled` orders (409 otherwise), by whoever may see them. The service checks first that nothing of the order is left and answers 409 with what still exists, also in `fields` (`file:<path>`, `branch:<name>`, `pullRequest:<n>`, `xr:<kind>/[<namespace>/]<name>`): only what belongs to this order counts, so a later order of the same name does not block. A file of the order (`status.files`, the rendered files) on the base branch counts when one of its documents carries this order's `stuttgart-things.com/order-id` annotation, or when it carries no order-id at all or cannot be parsed; a file with only other orders' ids does not. A branch recorded in `status.delivery` or `status.teardown.delivery`, or of the name the service would have given it (also when nothing was recorded), counts when its head commit carries this order's `Order-Id:` trailer or none; another order's trailer does not. An open pull request counts with one of those own branches or with a number the order recorded. Its XR (`status.xrRef`), as machinery on the cluster sees it, counts when its `stuttgart-things.com/order-id` label is this order's or missing (also what a machinery before v1.20.0 reports); an XR of the name labelled for another order does not. 503 when machinery cannot be asked or the cluster has none (the XR is not known to be gone), 409 when the ManagementCluster is gone, 501 without GitHub access configured. Fail-safe: an order with an XR that cannot be verified (its cluster has no machinery, or its ManagementCluster was deleted) stays undismissable |
 | `POST` | `/api/v1/recover` | `{"managementCluster", "dryRun"}` (no cluster = all) → 200 `{"results": [{"managementCluster", "existing", "recovered", "skipped"}]}`. Admins only (403). Rebuilds the Orders whose CRs are gone from the order files on the base branch: same order ID, `requested-by` (else `adopted-by`) and `owner` from the file, files and pull request from the `Order-Id:` commit, phase `Recovered`. Open pull requests with an `Order-Id:` trailer are picked up too: an unmerged order starts in `PROpen`, an order with an open `delete-claim/...` PR in `TeardownPROpen`. `dryRun` creates nothing ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
@@ -259,12 +259,13 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   `cancel`, `rendered` (set by the API at intake), `autoMerge.{rule, expiresAt}` (set at
   intake when the order asked for auto-merge and a rule allowed it;
   `expiresAt` when the rule has a `maxLifetime`) and
-  `teardown.{attempt, requestedBy, requestedAt, reason, autoMerge.rule}` (set
-  by the teardown endpoint) and `decision.{decision, by, at, rule, comment,
+  `teardown.{attempt, requestedBy, requestedAt, reason, autoMerge.rule, decision}` (set
+  by the teardown endpoint; `decision` by approve/reject in `TeardownPROpen`) and `decision.{decision, by, at, rule, comment,
   commitSHA}` (set by approve/reject, [Approval](#approval)).
   Template, placement, rendered and autoMerge are immutable; a decision too,
   except that an approval may be followed by a rejection. History entries
-  may carry an `event` (`AwaitingApproval`, `Approved`, `Rejected`).
+  may carry an `event` (`AwaitingApproval`, `Approved`, `Rejected`,
+  `TeardownAwaitingApproval`, `TeardownApproved`, `TeardownRejected`).
 - **ManagementCluster** (cluster-scoped): `gitops.{repository, baseBranch,
   ordersPath}` (an order's XR file is `<ordersPath>/<name>-<kind>.yaml`,
   kind = the template's `spec.xr` kind in lower case, e.g.
@@ -282,7 +283,7 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   `flux.{name, namespace, kind, revisionField}`,
   `autoMerge.{method, rules[].{name, users, groups, templates, parameters, parameterPrefixes, actions, maxLifetime}}`
   (`actions`: `order`, `teardown`; empty = `[order]`; `maxLifetime` needs `teardown`),
-  `approval.{method, rules[].{name, users, groups, templates}}` ([Approval](#approval)),
+  `approval.{method, rules[].{name, users, groups, templates, actions}}` (`actions`: `order`, `teardown`; empty = `[order]`; [Approval](#approval)),
   `cordoned`, `allowedKinds` (below), `orderRoles` and `placementPriority` ([Placement](#placement)), `adoptKinds` (kinds `POST /api/v1/adopt` may take; empty = adopt off), `adoptPaths` (directories of the hand-written XRs: adopt takes files from there, recovery reads them too), `adoptExclude` (XR names adopt refuses), ADR 0004. Status: the health conditions below,
   `checkedAt`, `observedGeneration`, `capabilities` (below).
 
@@ -591,6 +592,16 @@ may reject it. An approver must also be able to see the order (ADR 0001).
 Without `spec.approval` both endpoints answer 403 and nothing else changes. The
 merge is the GitHub App's, as for auto-merge. Decision, alternatives and limits:
 [ADR 0007](docs/adr/0007-approval.md).
+
+**Teardowns** (#101): a rule with `actions: [teardown]` (or `[order, teardown]`)
+lets its approvers decide teardowns too. While an order is in `TeardownPROpen`,
+the same endpoints act on the delete-claim pull request: approve records
+`spec.teardown.decision` and the service merges it once its checks pass (then
+the fleet repo deletes the XR, condition `TeardownApproval`); reject closes it
+and the order goes back to the phase the teardown started from (usually
+`Ready`), the reason in the history. Nobody approves the teardown of an order
+they placed or own, or one they asked for; whoever asked for it may reject
+(withdraw) it. Rules without `actions` keep covering orders only.
 
 ## Deployment
 

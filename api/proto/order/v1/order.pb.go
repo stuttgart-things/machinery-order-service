@@ -168,7 +168,8 @@ type OrderFilter struct {
 	// all keeps Dismissed orders in a list (and in a watch's initial
 	// orders); without it they show only with phase "Dismissed".
 	All bool `protobuf:"varint,4,opt,name=all,proto3" json:"all,omitempty"`
-	// approvable keeps the orders in PROpen the caller may approve now.
+	// approvable keeps the orders in PROpen or TeardownPROpen the caller may
+	// approve now; the phase tells an order from a teardown.
 	Approvable    bool `protobuf:"varint,5,opt,name=approvable,proto3" json:"approvable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2317,8 +2318,11 @@ type Teardown struct {
 	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	AutoMergeRule string                 `protobuf:"bytes,4,opt,name=auto_merge_rule,json=autoMergeRule,proto3" json:"auto_merge_rule,omitempty"`
 	// outcome is empty while it runs, else Withdrawn, Failed or Deleted.
-	Outcome       string       `protobuf:"bytes,5,opt,name=outcome,proto3" json:"outcome,omitempty"`
-	PullRequest   *PullRequest `protobuf:"bytes,6,opt,name=pull_request,json=pullRequest,proto3" json:"pull_request,omitempty"`
+	Outcome     string       `protobuf:"bytes,5,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	PullRequest *PullRequest `protobuf:"bytes,6,opt,name=pull_request,json=pullRequest,proto3" json:"pull_request,omitempty"`
+	// decision is an approval or rejection of the teardown through the API
+	// (ApproveOrder/RejectOrder in TeardownPROpen, #101), if any.
+	Decision      *Decision `protobuf:"bytes,7,opt,name=decision,proto3" json:"decision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2391,6 +2395,13 @@ func (x *Teardown) GetOutcome() string {
 func (x *Teardown) GetPullRequest() *PullRequest {
 	if x != nil {
 		return x.PullRequest
+	}
+	return nil
+}
+
+func (x *Teardown) GetDecision() *Decision {
+	if x != nil {
+		return x.Decision
 	}
 	return nil
 }
@@ -3078,14 +3089,15 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1a\n" +
-	"\baudience\x18\x04 \x01(\tR\baudience\"\xdb\x01\n" +
+	"\baudience\x18\x04 \x01(\tR\baudience\"\x8b\x02\n" +
 	"\bTeardown\x12\x18\n" +
 	"\aattempt\x18\x01 \x01(\x05R\aattempt\x12!\n" +
 	"\frequested_by\x18\x02 \x01(\tR\vrequestedBy\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12&\n" +
 	"\x0fauto_merge_rule\x18\x04 \x01(\tR\rautoMergeRule\x12\x18\n" +
 	"\aoutcome\x18\x05 \x01(\tR\aoutcome\x128\n" +
-	"\fpull_request\x18\x06 \x01(\v2\x15.order.v1.PullRequestR\vpullRequest\"j\n" +
+	"\fpull_request\x18\x06 \x01(\v2\x15.order.v1.PullRequestR\vpullRequest\x12.\n" +
+	"\bdecision\x18\a \x01(\v2\x12.order.v1.DecisionR\bdecision\"j\n" +
 	"\vPullRequest\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
@@ -3240,49 +3252,50 @@ var file_order_v1_order_proto_depIdxs = []int32{
 	44, // 28: order.v1.Usage.rendered_at:type_name -> google.protobuf.Timestamp
 	31, // 29: order.v1.Usage.parts:type_name -> order.v1.UsagePart
 	33, // 30: order.v1.Teardown.pull_request:type_name -> order.v1.PullRequest
-	42, // 31: order.v1.Live.info:type_name -> order.v1.Live.InfoEntry
-	44, // 32: order.v1.Live.observed_at:type_name -> google.protobuf.Timestamp
-	44, // 33: order.v1.Live.last_seen_at:type_name -> google.protobuf.Timestamp
-	44, // 34: order.v1.PhaseTransition.time:type_name -> google.protobuf.Timestamp
-	44, // 35: order.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
-	43, // 36: order.v1.Rendered.parameters:type_name -> google.protobuf.Struct
-	39, // 37: order.v1.Rendered.files:type_name -> order.v1.RenderedFile
-	44, // 38: order.v1.Rendered.rendered_at:type_name -> google.protobuf.Timestamp
-	23, // 39: order.v1.AutoMergeRule.ParametersEntry.value:type_name -> order.v1.StringList
-	23, // 40: order.v1.AutoMergeRule.ParameterPrefixesEntry.value:type_name -> order.v1.StringList
-	0,  // 41: order.v1.OrderService.CreateOrder:input_type -> order.v1.CreateOrderRequest
-	1,  // 42: order.v1.OrderService.GetOrder:input_type -> order.v1.GetOrderRequest
-	3,  // 43: order.v1.OrderService.ListOrders:input_type -> order.v1.ListOrdersRequest
-	5,  // 44: order.v1.OrderService.WatchOrders:input_type -> order.v1.WatchOrdersRequest
-	7,  // 45: order.v1.OrderService.CancelOrder:input_type -> order.v1.CancelOrderRequest
-	8,  // 46: order.v1.OrderService.TeardownOrder:input_type -> order.v1.TeardownOrderRequest
-	9,  // 47: order.v1.OrderService.DismissOrder:input_type -> order.v1.DismissOrderRequest
-	10, // 48: order.v1.OrderService.ApproveOrder:input_type -> order.v1.ApproveOrderRequest
-	11, // 49: order.v1.OrderService.RejectOrder:input_type -> order.v1.RejectOrderRequest
-	26, // 50: order.v1.OrderService.ListMessages:input_type -> order.v1.ListMessagesRequest
-	28, // 51: order.v1.OrderService.MarkMessageRead:input_type -> order.v1.MarkMessageReadRequest
-	12, // 52: order.v1.OrderService.ListManagementClusters:input_type -> order.v1.ListManagementClustersRequest
-	16, // 53: order.v1.OrderService.ListTemplates:input_type -> order.v1.ListTemplatesRequest
-	18, // 54: order.v1.OrderService.GetTemplate:input_type -> order.v1.GetTemplateRequest
-	24, // 55: order.v1.OrderService.CreateOrder:output_type -> order.v1.Order
-	24, // 56: order.v1.OrderService.GetOrder:output_type -> order.v1.Order
-	4,  // 57: order.v1.OrderService.ListOrders:output_type -> order.v1.ListOrdersResponse
-	6,  // 58: order.v1.OrderService.WatchOrders:output_type -> order.v1.OrderEvent
-	24, // 59: order.v1.OrderService.CancelOrder:output_type -> order.v1.Order
-	24, // 60: order.v1.OrderService.TeardownOrder:output_type -> order.v1.Order
-	24, // 61: order.v1.OrderService.DismissOrder:output_type -> order.v1.Order
-	24, // 62: order.v1.OrderService.ApproveOrder:output_type -> order.v1.Order
-	24, // 63: order.v1.OrderService.RejectOrder:output_type -> order.v1.Order
-	27, // 64: order.v1.OrderService.ListMessages:output_type -> order.v1.ListMessagesResponse
-	29, // 65: order.v1.OrderService.MarkMessageRead:output_type -> order.v1.Message
-	13, // 66: order.v1.OrderService.ListManagementClusters:output_type -> order.v1.ListManagementClustersResponse
-	17, // 67: order.v1.OrderService.ListTemplates:output_type -> order.v1.ListTemplatesResponse
-	19, // 68: order.v1.OrderService.GetTemplate:output_type -> order.v1.Template
-	55, // [55:69] is the sub-list for method output_type
-	41, // [41:55] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	25, // 31: order.v1.Teardown.decision:type_name -> order.v1.Decision
+	42, // 32: order.v1.Live.info:type_name -> order.v1.Live.InfoEntry
+	44, // 33: order.v1.Live.observed_at:type_name -> google.protobuf.Timestamp
+	44, // 34: order.v1.Live.last_seen_at:type_name -> google.protobuf.Timestamp
+	44, // 35: order.v1.PhaseTransition.time:type_name -> google.protobuf.Timestamp
+	44, // 36: order.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
+	43, // 37: order.v1.Rendered.parameters:type_name -> google.protobuf.Struct
+	39, // 38: order.v1.Rendered.files:type_name -> order.v1.RenderedFile
+	44, // 39: order.v1.Rendered.rendered_at:type_name -> google.protobuf.Timestamp
+	23, // 40: order.v1.AutoMergeRule.ParametersEntry.value:type_name -> order.v1.StringList
+	23, // 41: order.v1.AutoMergeRule.ParameterPrefixesEntry.value:type_name -> order.v1.StringList
+	0,  // 42: order.v1.OrderService.CreateOrder:input_type -> order.v1.CreateOrderRequest
+	1,  // 43: order.v1.OrderService.GetOrder:input_type -> order.v1.GetOrderRequest
+	3,  // 44: order.v1.OrderService.ListOrders:input_type -> order.v1.ListOrdersRequest
+	5,  // 45: order.v1.OrderService.WatchOrders:input_type -> order.v1.WatchOrdersRequest
+	7,  // 46: order.v1.OrderService.CancelOrder:input_type -> order.v1.CancelOrderRequest
+	8,  // 47: order.v1.OrderService.TeardownOrder:input_type -> order.v1.TeardownOrderRequest
+	9,  // 48: order.v1.OrderService.DismissOrder:input_type -> order.v1.DismissOrderRequest
+	10, // 49: order.v1.OrderService.ApproveOrder:input_type -> order.v1.ApproveOrderRequest
+	11, // 50: order.v1.OrderService.RejectOrder:input_type -> order.v1.RejectOrderRequest
+	26, // 51: order.v1.OrderService.ListMessages:input_type -> order.v1.ListMessagesRequest
+	28, // 52: order.v1.OrderService.MarkMessageRead:input_type -> order.v1.MarkMessageReadRequest
+	12, // 53: order.v1.OrderService.ListManagementClusters:input_type -> order.v1.ListManagementClustersRequest
+	16, // 54: order.v1.OrderService.ListTemplates:input_type -> order.v1.ListTemplatesRequest
+	18, // 55: order.v1.OrderService.GetTemplate:input_type -> order.v1.GetTemplateRequest
+	24, // 56: order.v1.OrderService.CreateOrder:output_type -> order.v1.Order
+	24, // 57: order.v1.OrderService.GetOrder:output_type -> order.v1.Order
+	4,  // 58: order.v1.OrderService.ListOrders:output_type -> order.v1.ListOrdersResponse
+	6,  // 59: order.v1.OrderService.WatchOrders:output_type -> order.v1.OrderEvent
+	24, // 60: order.v1.OrderService.CancelOrder:output_type -> order.v1.Order
+	24, // 61: order.v1.OrderService.TeardownOrder:output_type -> order.v1.Order
+	24, // 62: order.v1.OrderService.DismissOrder:output_type -> order.v1.Order
+	24, // 63: order.v1.OrderService.ApproveOrder:output_type -> order.v1.Order
+	24, // 64: order.v1.OrderService.RejectOrder:output_type -> order.v1.Order
+	27, // 65: order.v1.OrderService.ListMessages:output_type -> order.v1.ListMessagesResponse
+	29, // 66: order.v1.OrderService.MarkMessageRead:output_type -> order.v1.Message
+	13, // 67: order.v1.OrderService.ListManagementClusters:output_type -> order.v1.ListManagementClustersResponse
+	17, // 68: order.v1.OrderService.ListTemplates:output_type -> order.v1.ListTemplatesResponse
+	19, // 69: order.v1.OrderService.GetTemplate:output_type -> order.v1.Template
+	56, // [56:70] is the sub-list for method output_type
+	42, // [42:56] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_order_v1_order_proto_init() }

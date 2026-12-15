@@ -75,4 +75,17 @@ The service merges with its GitHub App, as auto-merge does. The approver's ident
 - No cluster has approval by default. Turning it on is a change to the ManagementCluster in the fleet repo. Clusters without it behave exactly as before.
 - Approvers approve only orders they can see (decided 2026-12-13): through an owner group they belong to (ADR 0001), or as admins who are also named in a rule. A rule does not widen visibility; "approvers see what they may approve" was considered and rejected. A platform engineer who should approve a team's orders needs a group that sees them, which keeps ADR 0001 the one place that decides visibility.
 - The orderer cannot approve their own order through the API, but someone with GitHub write access still can merge it in GitHub. Branch protection in the fleet repo is what governs that path.
-- Out of scope: more than one approval per order, time windows, delegation, and approving teardowns (a teardown PR still needs a human merge in GitHub or auto-merge).
+- Out of scope: more than one approval per order, time windows, delegation. Approving teardowns was out of scope at first; it was added on 2026-12-15 (below).
+
+## Addendum: approving teardowns (#101, 2026-12-15)
+
+The ordering path without GitHub (stuttgart-things/stuttgart-things#5113) covered only half of the lifecycle: a teardown's `delete-claim/…` pull request still needed a merge in GitHub unless an auto-merge rule with `actions: [teardown]` matched (seen in the #5362 acceptance, stuttgart-things/stuttgart-things#5664).
+
+- **Same endpoints, by phase.** While the order is in `TeardownPROpen`, `approve` and `reject` (REST and gRPC) act on the teardown pull request. No new endpoint: `?approvable=true` also returns the `TeardownPROpen` orders the caller may approve, and clients (Backstage `/approvals`, `claims orders pending`) tell them apart by phase.
+- **Rules get `actions`**, as auto-merge rules have: `spec.approval.rules[].actions: [order, teardown]`, empty = `[order]`, so existing rules keep their meaning. A cluster whose rules all lack `teardown` answers 403 for teardown decisions.
+- **Record:** `spec.teardown.decision` (same fields as `spec.decision`; `commitSHA` is the teardown's commit). Immutable within an attempt, except that an approval may be followed by a rejection; a new teardown attempt starts without one.
+- **Approved:** comment, history note (`event: TeardownApproved`), then `mergeWhenGreen` as for orders, with condition `TeardownApproval` (`Waiting`, `ChecksFailed`, `NotMergeable`, `RuleGone`, `HeadMoved`, `Merged`). The rule must still allow `teardown` and cover the template.
+- **Rejected:** comment, close the pull request, delete the branch; the teardown's outcome is `Withdrawn` and the order goes back to the phase it was in when the teardown started (usually `Ready`), with `event: TeardownRejected` and the reason. The XR is untouched.
+- **Self-approval:** neither the orderer, nor an owner who is the caller, nor whoever asked for the teardown may approve it (403). Whoever asked for it may reject (withdraw) it without a rule. One rule for orders and teardowns is easier to explain than a looser one for teardowns; throwaway VMs are covered by auto-merge with `actions: [teardown]`.
+- **Notifications:** `TeardownAwaitingApproval` (the `TeardownPROpen` entry on a cluster with a teardown rule, unless the teardown asked for auto-merge), `TeardownApproved`, `TeardownRejected`; tagged `approval` like the order's events.
+- Still out of scope: approving `cancel` (no merge involved) and `dismiss`.

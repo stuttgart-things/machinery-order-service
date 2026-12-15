@@ -14,7 +14,7 @@ func cluster(ap *v1alpha1.Approval) *v1alpha1.ManagementCluster {
 }
 
 func TestFind(t *testing.T) {
-	if r, why := Find(cluster(nil), "user:default/a", nil, "t"); r != nil || !strings.Contains(why, "not enabled") {
+	if r, why := Find(cluster(nil), v1alpha1.ActionOrder, "user:default/a", nil, "t"); r != nil || !strings.Contains(why, "not enabled") {
 		t.Errorf("disabled: %v %q", r, why)
 	}
 	mc := cluster(&v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{
@@ -22,14 +22,14 @@ func TestFind(t *testing.T) {
 		{Name: "vms", Groups: []string{"group:default/platform"}, Templates: []string{"vm"}},
 		{Name: "bob", Users: []string{"user:default/bob"}},
 	}})
-	if r, _ := Find(mc, "user:default/a", []string{"group:default/platform"}, "vm"); r == nil || r.Name != "vms" {
+	if r, _ := Find(mc, v1alpha1.ActionOrder, "user:default/a", []string{"group:default/platform"}, "vm"); r == nil || r.Name != "vms" {
 		t.Errorf("group: %v", r)
 	}
-	if r, why := Find(mc, "user:default/a", []string{"group:default/platform"}, "bucket"); r != nil ||
+	if r, why := Find(mc, v1alpha1.ActionOrder, "user:default/a", []string{"group:default/platform"}, "bucket"); r != nil ||
 		!strings.Contains(why, "vms: template bucket not in [vm]") || !strings.Contains(why, "nobody: not for") {
 		t.Errorf("template: %v %q", r, why)
 	}
-	if r, _ := Find(mc, "user:default/bob", nil, "bucket"); r == nil || r.Name != "bob" {
+	if r, _ := Find(mc, v1alpha1.ActionOrder, "user:default/bob", nil, "bucket"); r == nil || r.Name != "bob" {
 		t.Errorf("user: %v", r)
 	}
 	if Rule(mc, "bob") == nil || Rule(mc, "gone") != nil {
@@ -62,6 +62,49 @@ func TestSelfApproval(t *testing.T) {
 		{"", "user:default/bob", ""},
 	} {
 		got := SelfApproval(o, c.owner, c.by)
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}
+
+func TestFindTeardown(t *testing.T) {
+	mc := cluster(&v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{
+		{Name: "orders", Groups: []string{"group:default/platform"}},
+	}})
+	if EnabledFor(mc, v1alpha1.ActionTeardown) {
+		t.Error("a rule without actions covers orders only")
+	}
+	if r, why := Find(mc, v1alpha1.ActionTeardown, "user:default/a", []string{"group:default/platform"}, "vm"); r != nil || !strings.Contains(why, "actions: [teardown]") {
+		t.Errorf("no teardown rule: %v %q", r, why)
+	}
+	mc.Spec.Approval.Rules = append(mc.Spec.Approval.Rules,
+		v1alpha1.ApprovalRule{Name: "deletes", Groups: []string{"group:default/platform"}, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionTeardown}})
+	if r, _ := Find(mc, v1alpha1.ActionTeardown, "user:default/a", []string{"group:default/platform"}, "vm"); r == nil || r.Name != "deletes" {
+		t.Errorf("teardown: %v", r)
+	}
+	if r, _ := Find(mc, v1alpha1.ActionOrder, "user:default/a", []string{"group:default/platform"}, "vm"); r == nil || r.Name != "orders" {
+		t.Errorf("order: %v", r)
+	}
+	if !AllowsAction(v1alpha1.ApprovalRule{Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionOrder, v1alpha1.ActionTeardown}}, v1alpha1.ActionOrder) {
+		t.Error("both")
+	}
+}
+
+func TestSelfApprovalTeardown(t *testing.T) {
+	o := &v1alpha1.Order{Spec: v1alpha1.OrderSpec{
+		RequestedBy: "user:default/alice",
+		Teardown:    &v1alpha1.TeardownRequest{Attempt: 1, RequestedBy: "user:default/carol"},
+	}}
+	for _, c := range []struct{ owner, by, want string }{
+		{"", "", "identity"},
+		{"", "user:default/carol", "asked for this teardown"},
+		{"", "user:default/alice", "you placed"},
+		{"user:default/bob", "user:default/bob", "yours"},
+		{"group:default/team", "user:default/bob", ""},
+		{"", "user:default/dave", ""},
+	} {
+		got := SelfApprovalTeardown(o, c.owner, c.by)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%+v: %q", c, got)
 		}

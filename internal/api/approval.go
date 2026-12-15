@@ -37,15 +37,28 @@ type RejectRequest struct {
 	By string `json:"by,omitempty"`
 }
 
+// DecisionAction is what a decision on o is about: its teardown while the
+// delete-claim pull request is open (TeardownPROpen, #101), else the order
+// itself.
+func DecisionAction(o *v1alpha1.Order) v1alpha1.AutoMergeAction {
+	if o.Status.Phase == v1alpha1.PhaseTeardownPROpen {
+		return v1alpha1.ActionTeardown
+	}
+	return v1alpha1.ActionOrder
+}
+
 // DecisionRefused says why o cannot be approved (decision Approved) or
 // rejected (Rejected) now, "" when it can.
 func DecisionRefused(o *v1alpha1.Order, decision string) string {
+	if o.Status.Phase == v1alpha1.PhaseTeardownPROpen {
+		return teardownDecisionRefused(o, decision)
+	}
 	if o.Status.Phase != v1alpha1.PhasePROpen {
 		p := string(o.Status.Phase)
 		if p == "" {
 			p = "not delivered yet"
 		}
-		return fmt.Sprintf("the order is %s: only an order whose pull request is open (PROpen) can be approved or rejected", p)
+		return fmt.Sprintf("the order is %s: only an order whose pull request is open (PROpen) or whose teardown pull request is open (TeardownPROpen) can be approved or rejected", p)
 	}
 	if o.Spec.Cancel {
 		return "the order is being cancelled"
@@ -61,6 +74,22 @@ func DecisionRefused(o *v1alpha1.Order, decision string) string {
 	return ""
 }
 
+func teardownDecisionRefused(o *v1alpha1.Order, decision string) string {
+	t, ts := o.Spec.Teardown, o.Status.Teardown
+	if t == nil || ts == nil || ts.Attempt != t.Attempt || ts.Outcome != "" || ts.Delivery == nil || ts.Delivery.PullRequest == nil {
+		return "the teardown's pull request is not open"
+	}
+	if d := t.Decision; d != nil {
+		switch {
+		case d.Decision == v1alpha1.DecisionRejected:
+			return "the teardown was rejected by " + d.By
+		case decision == v1alpha1.DecisionApproved:
+			return "the teardown was approved by " + d.By + " already"
+		}
+	}
+	return ""
+}
+
 // decider is who decides: the login, or with auth off the body's name.
 func decider(c *Caller, fallback string) string {
 	if c != nil && c.ID != nil {
@@ -69,22 +98,29 @@ func decider(c *Caller, fallback string) string {
 	return fallback
 }
 
-// mayDecide checks whether by may take the decision on o, an order of mc:
-// the rule that allows it ("" for the orderer rejecting their own order),
-// or why not (403).
+// mayDecide checks whether by may take the decision on o, an order of mc,
+// or on its open teardown (DecisionAction): the rule that allows it (""
+// for the orderer rejecting their own order, or whoever asked for the
+// teardown rejecting it), or why not (403).
 func (s *Server) mayDecide(c *Caller, o *v1alpha1.Order, mc *v1alpha1.ManagementCluster, decision, by string) (rule, why string) {
-	if !approval.Enabled(mc) {
-		return "", approval.Disabled(mc.Name)
+	action := DecisionAction(o)
+	if !approval.EnabledFor(mc, action) {
+		return "", approval.DisabledFor(mc.Name, action)
 	}
-	if decision == v1alpha1.DecisionRejected && by != "" && by == o.Spec.RequestedBy {
-		// the orderer withdrawing the order: a cancel with a reason
+	if decision == v1alpha1.DecisionRejected && by != "" && by == withdrawer(o, action) {
+		// the orderer withdrawing the order (a cancel with a reason), or
+		// whoever asked for the teardown withdrawing it
 		return "", ""
 	}
 	if by == "" {
 		return "", "approving or rejecting needs a caller identity"
 	}
 	if decision == v1alpha1.DecisionApproved {
-		if why := approval.SelfApproval(o, Owner(o), by); why != "" {
+		self := approval.SelfApproval
+		if action == v1alpha1.ActionTeardown {
+			self = approval.SelfApprovalTeardown
+		}
+		if why := self(o, Owner(o), by); why != "" {
 			return "", why
 		}
 	}
@@ -92,15 +128,31 @@ func (s *Server) mayDecide(c *Caller, o *v1alpha1.Order, mc *v1alpha1.Management
 	if c != nil && c.ID != nil && s.Auth != nil {
 		groups = s.Auth.Config().Groups(*c.ID)
 	}
-	r, why := approval.Find(mc, by, groups, o.Spec.Template)
+	r, why := approval.Find(mc, action, by, groups, o.Spec.Template)
 	if r == nil {
 		verb := "approve"
 		if decision == v1alpha1.DecisionRejected {
 			verb = "reject"
 		}
-		return "", fmt.Sprintf("you may not %s orders of %s on %s: %s (rules: GET /api/v1/management-clusters)", verb, o.Spec.Template, mc.Name, why)
+		what := "orders"
+		if action == v1alpha1.ActionTeardown {
+			what = "teardowns of orders"
+		}
+		return "", fmt.Sprintf("you may not %s %s of %s on %s: %s (rules: GET /api/v1/management-clusters)", verb, what, o.Spec.Template, mc.Name, why)
 	}
 	return r.Name, ""
+}
+
+// withdrawer is who may reject the action without a rule: the orderer for
+// the order, whoever asked for it for the teardown.
+func withdrawer(o *v1alpha1.Order, action v1alpha1.AutoMergeAction) string {
+	if action == v1alpha1.ActionTeardown {
+		if o.Spec.Teardown == nil {
+			return ""
+		}
+		return o.Spec.Teardown.RequestedBy
+	}
+	return o.Spec.RequestedBy
 }
 
 func (s *Server) cluster(ctx context.Context, name string) (*v1alpha1.ManagementCluster, error) {
@@ -112,13 +164,17 @@ func (s *Server) cluster(ctx context.Context, name string) (*v1alpha1.Management
 }
 
 // Approve approves order id: the controller merges its pull request once
-// its checks pass (docs/adr/0007-approval.md).
+// its checks pass (docs/adr/0007-approval.md). In TeardownPROpen it
+// approves the teardown: the controller merges the delete-claim pull
+// request (#101).
 func (s *Server) Approve(ctx context.Context, c *Caller, id string, req ApproveRequest) (int, any) {
 	return s.decide(ctx, c, id, v1alpha1.DecisionApproved, strings.TrimSpace(req.Comment), req.ResourceVersion, req.By)
 }
 
 // Reject rejects order id: the controller closes its pull request and the
-// order ends Cancelled, the reason in its history.
+// order ends Cancelled, the reason in its history. In TeardownPROpen it
+// rejects the teardown: the controller closes the delete-claim pull
+// request and the order goes back to where the teardown started (#101).
 func (s *Server) Reject(ctx context.Context, c *Caller, id string, req RejectRequest) (int, any) {
 	return s.decide(ctx, c, id, v1alpha1.DecisionRejected, strings.TrimSpace(req.Reason), req.ResourceVersion, req.By)
 }
@@ -155,8 +211,9 @@ func (s *Server) decide(ctx context.Context, c *Caller, id, decision, text, rv, 
 	if err != nil {
 		return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
 	}
-	if !approval.Enabled(mc) {
-		return http.StatusForbidden, ErrorResponse{Error: approval.Disabled(mc.Name)}
+	action := DecisionAction(o)
+	if !approval.EnabledFor(mc, action) {
+		return http.StatusForbidden, ErrorResponse{Error: approval.DisabledFor(mc.Name, action)}
 	}
 	if why := DecisionRefused(o, decision); why != "" {
 		return http.StatusConflict, ErrorResponse{Error: why}
@@ -167,10 +224,18 @@ func (s *Server) decide(ctx context.Context, c *Caller, id, decision, text, rv, 
 		return http.StatusForbidden, ErrorResponse{Error: why}
 	}
 	d := &v1alpha1.OrderDecision{Decision: decision, By: by, At: metav1.Now(), Rule: rule, Comment: text}
-	if decision == v1alpha1.DecisionApproved && o.Status.Delivery != nil {
-		d.CommitSHA = o.Status.Delivery.CommitSHA
+	if action == v1alpha1.ActionTeardown {
+		// DecisionRefused made sure the teardown's pull request is open
+		if decision == v1alpha1.DecisionApproved {
+			d.CommitSHA = o.Status.Teardown.Delivery.CommitSHA
+		}
+		o.Spec.Teardown.Decision = d
+	} else {
+		if decision == v1alpha1.DecisionApproved && o.Status.Delivery != nil {
+			d.CommitSHA = o.Status.Delivery.CommitSHA
+		}
+		o.Spec.Decision = d
 	}
-	o.Spec.Decision = d
 	if rv != "" {
 		o.ResourceVersion = rv
 	}
@@ -180,7 +245,7 @@ func (s *Server) decide(ctx context.Context, c *Caller, id, decision, text, rv, 
 		}
 		return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
 	}
-	slog.Info("order "+strings.ToLower(decision), "order", id, "by", by, "rule", rule)
+	slog.Info("order "+strings.ToLower(decision), "order", id, "action", string(action), "by", by, "rule", rule)
 	return http.StatusAccepted, typed(o)
 }
 
@@ -207,8 +272,9 @@ func (s *Server) mayNow(ctx context.Context, c *Caller, o *v1alpha1.Order, decis
 	return why == ""
 }
 
-// Approvable is the filter of ?approvable=true: the orders in PROpen the
-// caller may approve now, by the ManagementClusters as they are now.
+// Approvable is the filter of ?approvable=true: the orders in PROpen or
+// TeardownPROpen (#101) the caller may approve now, by the
+// ManagementClusters as they are now. Clients tell them apart by phase.
 func (s *Server) Approvable(ctx context.Context, c *Caller) (func(*v1alpha1.Order) bool, error) {
 	var list v1alpha1.ManagementClusterList
 	if err := s.Client.List(ctx, &list); err != nil {
