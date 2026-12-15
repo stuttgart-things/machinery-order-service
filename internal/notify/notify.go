@@ -231,7 +231,8 @@ func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what
 		m.Message = fmt.Sprintf("%s: %s. The service merges the teardown pull request%s once its checks pass, then it is deleted.", what, h.Message, prRef(pr))
 	case v1alpha1.EventTeardownRejected:
 		pr = teardownPR(o)
-		m.Severity = "error"
+		// a decision, not a failure: what the order built stays
+		m.Severity = "info"
 		m.Title = fmt.Sprintf("Teardown of order %s rejected", o.Name)
 		m.Message = fmt.Sprintf("%s: %s. It stays.", what, h.Message)
 	default:
