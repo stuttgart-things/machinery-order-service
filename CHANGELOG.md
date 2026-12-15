@@ -1,3 +1,10 @@
+## [0.33.2](https://github.com/stuttgart-things/machinery-order-service/compare/v0.33.1...v0.33.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **render:** render with notify=false, no second homerun pitch per order ([#102](https://github.com/stuttgart-things/machinery-order-service/issues/102)) ([4cb65ef](https://github.com/stuttgart-things/machinery-order-service/commit/4cb65ef5d061d1f7cc594c9ff957893532e43df5)), closes [stuttgart-things#5362](https://github.com/stuttgart-things/issues/5362)
+
 ## [0.33.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.33.0...v0.33.1) (2026-12-14)
 
 
