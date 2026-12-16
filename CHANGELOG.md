@@ -1,3 +1,10 @@
+## [0.34.2](https://github.com/stuttgart-things/machinery-order-service/compare/v0.34.1...v0.34.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **notify:** no duplicate order messages from notes and restored Orders ([#98](https://github.com/stuttgart-things/machinery-order-service/issues/98), [#100](https://github.com/stuttgart-things/machinery-order-service/issues/100)) ([#105](https://github.com/stuttgart-things/machinery-order-service/issues/105)) ([2031a82](https://github.com/stuttgart-things/machinery-order-service/commit/2031a823a05e529a476cff885957d87ab97c87bd))
+
 ## [0.34.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.34.0...v0.34.1) (2026-12-16)
 
 
