@@ -1,3 +1,10 @@
+## [0.34.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.34.0...v0.34.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **approval:** teardown message names the approval, a rejected teardown is info ([#101](https://github.com/stuttgart-things/machinery-order-service/issues/101)) ([#104](https://github.com/stuttgart-things/machinery-order-service/issues/104)) ([2632835](https://github.com/stuttgart-things/machinery-order-service/commit/2632835b90281fd8d14f13462b35b4783b710f0e))
+
 # [0.34.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.33.2...v0.34.0) (2026-12-15)
 
 
