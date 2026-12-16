@@ -167,6 +167,32 @@ so the order never left `Applied` (machinery-order-service#45).
   A namespaced XR of the same name in another namespace is never the
   order's. The corrected reference is kept in the status.
 
+### Backup and restore (#100)
+
+`POST /api/v1/recover` is the way back after lost Orders. A backup tool
+(K10, Velero) restoring the namespace must at least not hurt. It brings an
+Order back with spec, labels, annotations and finalizer, but without its
+status (a subresource) and with a new UID; its Messages come back without
+ownerReferences. Replaying such an Order announced every phase again and,
+when its pull request had been closed, opened a new one.
+
+- The controller keeps the UID of the Order it added the finalizer to in
+  the annotation `order.machinery.stuttgart-things.com/uid`. An Order with
+  the finalizer, no phase and another UID there lost its status (an Order
+  whose first status update failed carries its own UID).
+- Its status is rebuilt from git like a recovered Order's: its open pull
+  request → `PROpen`; its `Order-Id:` commit on the base branch with the XR
+  file still there → `Recovered`, then the live XR decides (an open
+  teardown pull request is followed, a teardown without one is taken as
+  withdrawn, because git cannot tell a rejected one from one not opened
+  yet); the commit, but the file is gone → `Deleted`; neither → `Failed`
+  (cancelled, rejected or failed before its merge; order again).
+- The pass that rebuilds the status announces nothing, and an Order with
+  `Recovered` in its timeline does not announce `Ready` again. The
+  restored Messages are adopted (ownerReference by the `order-id` label);
+  a new Message whose name a restored one holds gets the Order's UID
+  prefix as a suffix.
+
 ## Consequences
 
 - Recovery needs only GitHub reads (contents, commits, commit pulls) the

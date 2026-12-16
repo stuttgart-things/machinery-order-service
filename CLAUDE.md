@@ -57,6 +57,13 @@ API (`apiRunnable`, every replica).
   commit trailer; `File.Delete` removes a file (teardown). A foreign branch
   whose head is on the base is deleted and recreated (#20). `ConflictError` =
   taken file/branch (order Failed; a teardown only records it).
+- Restore (#100, ADR 0004): `internal/controller/restore.go` - an Order
+  with the finalizer, no phase and another UID in
+  `order.machinery.stuttgart-things.com/uid` (`Restored`) gets its status
+  rebuilt from git (`restore`: PROpen / Recovered / Deleted / Failed); that
+  pass announces nothing, `notify.Rebuilt` skips PROpen/Ready afterwards,
+  `adoptMessages` re-owns its Messages. Notes within a phase (same phase,
+  no event) are never announced (`notify.IsNote`, #98).
 - `internal/recovery` - `POST /api/v1/recover` (ADR 0004, #4823): order XR
   files in `ordersPath` without an Order → Order with `spec.recovered`
   (files from the `Order-Id:` commit, its PR); the controller starts it in

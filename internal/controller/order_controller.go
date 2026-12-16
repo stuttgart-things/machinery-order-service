@@ -92,6 +92,9 @@ type OrderReconciler struct {
 	APIReader client.Reader
 	Renderer  intake.Renderer
 	Git       delivery.Deliverer
+	// Repo reads the repository for an Order restored without its status
+	// (#100); nil replays such an order instead.
+	Repo      recovery.Git
 	Machinery machinery.Dialer
 	// Namespace is the service's namespace, the default for secret refs.
 	Namespace string
@@ -115,7 +118,7 @@ type OrderReconciler struct {
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=orders/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=orders/finalizers,verbs=update
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=managementclusters,verbs=get;list;watch
-// +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=messages,verbs=get;list;watch;create
+// +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=messages,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=order.machinery.stuttgart-things.com,resources=messages/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -165,9 +168,15 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if !o.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, r.finalize(ctx, o)
 	}
-	if controllerutil.AddFinalizer(o, v1alpha1.Finalizer) {
-		if err := r.Update(ctx, o); err != nil {
-			return ctrl.Result{}, err
+	// A restored Order (#100) keeps its old UID annotation until its
+	// status is rebuilt, so a failed rebuild is tried again as one.
+	restored := Restored(o)
+	if !restored {
+		added := controllerutil.AddFinalizer(o, v1alpha1.Finalizer)
+		if marked := markUID(o); added || marked {
+			if err := r.Update(ctx, o); err != nil {
+				return ctrl.Result{}, err
+			}
 		}
 	}
 
@@ -177,7 +186,13 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 
 	before := o.Status.DeepCopy()
-	res, err := r.step(ctx, o)
+	var res ctrl.Result
+	var err error
+	if restored {
+		res, err = r.restore(ctx, o)
+	} else {
+		res, err = r.step(ctx, o)
+	}
 	r.refreshUsage(ctx, o)
 	o.Status.ObservedGeneration = o.Generation
 	if err != nil {
@@ -193,9 +208,21 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			}
 			return ctrl.Result{}, uerr
 		}
-		// Only after the update: a lost conflict repeats the step, and the
-		// phases it adds are announced once they are stored.
-		r.notify(ctx, o, len(before.History))
+		if !restored {
+			// Only after the update: a lost conflict repeats the step, and
+			// the phases it adds are announced once they are stored.
+			r.notify(ctx, o, len(before.History))
+		}
+	}
+	if restored && o.Status.Phase != "" {
+		// The rebuilt phases were announced before the backup.
+		log.FromContext(ctx).Info("status of a restored order rebuilt", "order", o.Name, "phase", o.Status.Phase)
+		r.adoptMessages(ctx, o)
+		if markUID(o) {
+			if uerr := r.Update(ctx, o); uerr != nil {
+				return ctrl.Result{}, uerr
+			}
+		}
 	}
 	return res, err
 }

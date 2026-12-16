@@ -230,7 +230,7 @@ func serve(ctx context.Context) error {
 	defer dialer.Close()
 	if err := (&controller.OrderReconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
-		Renderer: renderer, Git: git, Machinery: dialer, Namespace: ns,
+		Renderer: renderer, Git: git, Repo: git, Machinery: dialer, Namespace: ns,
 		PRPoll: prPoll, LivePoll: livePoll,
 		// #72: per cluster spec.notifications.homerun, else this one
 		Notify:    notify.HTTP{},
