@@ -155,6 +155,9 @@ func (r *OrderReconciler) followTeardownPR(ctx context.Context, o *v1alpha1.Orde
 		})
 	}
 	o.Status.Message = "teardown pull request " + d.PullRequest.URL + "; a human merges"
+	if mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster); err == nil && approval.EnabledFor(mc, v1alpha1.ActionTeardown) {
+		o.Status.Message = "teardown pull request " + d.PullRequest.URL + "; awaiting approval (or a human merges or closes it)"
+	}
 	return ctrl.Result{RequeueAfter: r.PRPoll}, nil
 }
 

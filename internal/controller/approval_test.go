@@ -246,6 +246,9 @@ func TestTeardownApproval(t *testing.T) {
 	if !strings.Contains(pr.Body, "**Approval:**") || !strings.Contains(pr.Body, "actions: [teardown]") {
 		t.Errorf("PR body:\n%s", pr.Body)
 	}
+	e.wait(t, "ord-00000000td01", "awaiting approval message", func(o *v1alpha1.Order) bool {
+		return strings.HasSuffix(o.Status.Message, "; awaiting approval (or a human merges or closes it)")
+	})
 	e.git.SetChecks(pr.HeadSHA, githubfake.Check{Name: "validate", Status: "in_progress"})
 	e.decideTeardown(t, "ord-00000000td01", v1alpha1.DecisionApproved, "user:default/pe", "deletes", "bye")
 	o = e.wait(t, "ord-00000000td01", "waiting for checks", tdCond("Waiting", "validate"))

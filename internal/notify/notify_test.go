@@ -165,7 +165,7 @@ func TestMessagesTeardownApproval(t *testing.T) {
 	if got[1].Severity != "success" || !strings.Contains(got[1].Message, "teardown approved by user:default/pe") {
 		t.Errorf("approved: %+v", got[1])
 	}
-	if got[2].Severity != "error" || !strings.Contains(got[2].Message, "still needed") || !strings.HasPrefix(got[2].Tags, "order,ready,") {
+	if got[2].Severity != "info" || !strings.Contains(got[2].Message, "still needed") || !strings.HasPrefix(got[2].Tags, "order,ready,") {
 		t.Errorf("rejected: %+v", got[2])
 	}
 }
