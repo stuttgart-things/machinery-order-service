@@ -110,3 +110,50 @@ func TestSelfApprovalTeardown(t *testing.T) {
 		}
 	}
 }
+
+func TestFindSelf(t *testing.T) {
+	platform := []string{"group:default/platform"}
+	mc := cluster(&v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{
+		{Name: "others", Groups: platform, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionOrder, v1alpha1.ActionTeardown}},
+	}})
+	if r := FindSelf(mc, v1alpha1.ActionOrder, "user:default/a", platform, "vm"); r != nil {
+		t.Errorf("no rule has selfApproval: %v", r)
+	}
+	mc.Spec.Approval.Rules = append(mc.Spec.Approval.Rules,
+		v1alpha1.ApprovalRule{Name: "self", Groups: platform, Templates: []string{"vm"}, SelfApproval: true})
+	if r := FindSelf(mc, v1alpha1.ActionOrder, "user:default/a", platform, "vm"); r == nil || r.Name != "self" {
+		t.Errorf("order: %v", r)
+	}
+	for _, c := range []struct {
+		action   v1alpha1.AutoMergeAction
+		groups   []string
+		template string
+	}{
+		{v1alpha1.ActionTeardown, platform, "vm"},                 // the rule covers orders only
+		{v1alpha1.ActionOrder, []string{"group:default/x"}, "vm"}, // not an approver
+		{v1alpha1.ActionOrder, platform, "cluster"},               // template not covered
+	} {
+		if r := FindSelf(mc, c.action, "user:default/a", c.groups, c.template); r != nil {
+			t.Errorf("%+v: %v", c, r)
+		}
+	}
+	if FindSelf(cluster(nil), v1alpha1.ActionOrder, "user:default/a", platform, "vm") != nil {
+		t.Error("no approval")
+	}
+}
+
+func TestSelf(t *testing.T) {
+	o := &v1alpha1.Order{Spec: v1alpha1.OrderSpec{
+		RequestedBy: "user:default/alice",
+		Teardown:    &v1alpha1.TeardownRequest{Attempt: 1, RequestedBy: "user:default/carol"},
+	}}
+	if Self(o, v1alpha1.ActionOrder, "user:default/carol") != "" {
+		t.Error("carol did not place the order")
+	}
+	if !strings.Contains(Self(o, v1alpha1.ActionTeardown, "user:default/carol"), "asked for this teardown") {
+		t.Error("carol asked for the teardown")
+	}
+	if !strings.Contains(Self(o, v1alpha1.ActionOrder, "user:default/alice"), "you placed") {
+		t.Error("alice placed the order")
+	}
+}

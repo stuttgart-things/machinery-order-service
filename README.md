@@ -587,7 +587,9 @@ commit pass, pinned to the head SHA, with the cluster's method. It merges only
 while the head is still the commit that was approved (otherwise condition
 `Approval` = `HeadMoved` and a human decides). `POST …/reject` with a `reason`
 closes the pull request with a comment and cancels the order. The orderer, and
-an owner who is the caller, never approve their own order (403). The orderer
+an owner who is the caller, do not approve their own order (403), unless a
+rule that lets them approve it has `selfApproval: true`; the pull request
+comment and the history then call it a self-approval. The orderer
 may reject it. An approver must also be able to see the order (ADR 0001).
 Without `spec.approval` both endpoints answer 403 and nothing else changes. The
 merge is the GitHub App's, as for auto-merge. Decision, alternatives and limits:

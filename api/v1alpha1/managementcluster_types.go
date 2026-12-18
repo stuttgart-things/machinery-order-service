@@ -170,8 +170,8 @@ type Approval struct {
 	// +kubebuilder:validation:Enum=merge;squash;rebase
 	// +optional
 	Method string `json:"method,omitempty"`
-	// Rules: an approver must match one of them. The orderer never
-	// approves their own order.
+	// Rules: an approver must match one of them. The orderer does not
+	// approve their own order, unless the rule has selfApproval.
 	// +optional
 	// +listType=map
 	// +listMapKey=name
@@ -203,6 +203,13 @@ type ApprovalRule struct {
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=2
 	Actions []AutoMergeAction `json:"actions,omitempty"`
+	// SelfApproval lets the rule's approvers approve what is their own as
+	// well: an order they placed or own, and a teardown they asked for or
+	// of such an order. Meant for platform engineers, whose own orders
+	// would otherwise wait for a colleague. Off by default; the pull
+	// request comment and the history call it a self-approval.
+	// +optional
+	SelfApproval bool `json:"selfApproval,omitempty"`
 }
 
 // ManagementClusterSpec describes a cluster that applies orders: Flux pulls
