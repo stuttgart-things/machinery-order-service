@@ -1,3 +1,10 @@
+# [0.35.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.34.2...v0.35.0) (2026-12-18)
+
+
+### Features
+
+* **approval:** selfApproval on approval rules ([#107](https://github.com/stuttgart-things/machinery-order-service/issues/107)) ([17f8eae](https://github.com/stuttgart-things/machinery-order-service/commit/17f8eae38ffa8ba287a60dab89b64db392b29537))
+
 ## [0.34.2](https://github.com/stuttgart-things/machinery-order-service/compare/v0.34.1...v0.34.2) (2026-12-16)
 
 
