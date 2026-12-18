@@ -108,6 +108,41 @@ func Method(mc *v1alpha1.ManagementCluster) string {
 	return automerge.Method(mc.Spec.AutoMerge)
 }
 
+// Owner is the order's owner (user:… or group:…), "" if none: the owner
+// parameter of the rendered order, else status.owner
+// (docs/adr/0001-order-visibility.md).
+func Owner(o *v1alpha1.Order) string {
+	if owner := o.OwnerParameter(); owner != "" {
+		return owner
+	}
+	return o.Status.Owner
+}
+
+// Self says why by may not approve the action on o as their own, ""
+// when it is not theirs: SelfApproval for the order, SelfApprovalTeardown
+// for its teardown.
+func Self(o *v1alpha1.Order, action v1alpha1.AutoMergeAction, by string) string {
+	if action == v1alpha1.ActionTeardown {
+		return SelfApprovalTeardown(o, Owner(o), by)
+	}
+	return SelfApproval(o, Owner(o), by)
+}
+
+// FindSelf returns the first rule of mc with selfApproval that lets by
+// decide the action on an order of the template, or nil.
+func FindSelf(mc *v1alpha1.ManagementCluster, action v1alpha1.AutoMergeAction, by string, groups []string, template string) *v1alpha1.ApprovalRule {
+	if !Enabled(mc) {
+		return nil
+	}
+	for i := range mc.Spec.Approval.Rules {
+		r := mc.Spec.Approval.Rules[i]
+		if r.SelfApproval && AllowsAction(r, action) && Allows(r, by, groups) && Covers(r, template) {
+			return &r
+		}
+	}
+	return nil
+}
+
 // SelfApproval says why by may not approve o, "" when nothing stands in
 // the way: nobody approves an order they placed, or one placed for them
 // (its owner is by's own user ref). Rejecting is fine: it withdraws the

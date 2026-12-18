@@ -101,7 +101,8 @@ func decider(c *Caller, fallback string) string {
 // mayDecide checks whether by may take the decision on o, an order of mc,
 // or on its open teardown (DecisionAction): the rule that allows it (""
 // for the orderer rejecting their own order, or whoever asked for the
-// teardown rejecting it), or why not (403).
+// teardown rejecting it), or why not (403). Approving one's own order or
+// teardown needs a rule with selfApproval.
 func (s *Server) mayDecide(c *Caller, o *v1alpha1.Order, mc *v1alpha1.ManagementCluster, decision, by string) (rule, why string) {
 	action := DecisionAction(o)
 	if !approval.EnabledFor(mc, action) {
@@ -115,18 +116,18 @@ func (s *Server) mayDecide(c *Caller, o *v1alpha1.Order, mc *v1alpha1.Management
 	if by == "" {
 		return "", "approving or rejecting needs a caller identity"
 	}
-	if decision == v1alpha1.DecisionApproved {
-		self := approval.SelfApproval
-		if action == v1alpha1.ActionTeardown {
-			self = approval.SelfApprovalTeardown
-		}
-		if why := self(o, Owner(o), by); why != "" {
-			return "", why
-		}
-	}
 	var groups []string
 	if c != nil && c.ID != nil && s.Auth != nil {
 		groups = s.Auth.Config().Groups(*c.ID)
+	}
+	if decision == v1alpha1.DecisionApproved {
+		if why := approval.Self(o, action, by); why != "" {
+			// their own: only a rule with selfApproval lets them
+			if r := approval.FindSelf(mc, action, by, groups, o.Spec.Template); r != nil {
+				return r.Name, ""
+			}
+			return "", why
+		}
 	}
 	r, why := approval.Find(mc, action, by, groups, o.Spec.Template)
 	if r == nil {

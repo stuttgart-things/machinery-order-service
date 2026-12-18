@@ -48,6 +48,7 @@ import (
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/adopt"
+	"github.com/stuttgart-things/machinery-order-service/internal/approval"
 	"github.com/stuttgart-things/machinery-order-service/internal/auth"
 	"github.com/stuttgart-things/machinery-order-service/internal/automerge"
 	"github.com/stuttgart-things/machinery-order-service/internal/capabilities"
@@ -576,10 +577,7 @@ func orNobody(s string) string {
 // owner annotation (#50). The parameter always wins
 // (docs/adr/0001-order-visibility.md).
 func Owner(o *v1alpha1.Order) string {
-	if owner := o.OwnerParameter(); owner != "" {
-		return owner
-	}
-	return o.Status.Owner
+	return approval.Owner(o)
 }
 
 // IsAdmin reports whether the caller sees every order.

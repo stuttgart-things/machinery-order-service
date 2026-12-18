@@ -101,6 +101,9 @@ func (r *OrderReconciler) approvedPR(ctx context.Context, o *v1alpha1.Order, pr 
 	if meta.FindStatusCondition(o.Status.Conditions, job.merge.condition) == nil {
 		body := fmt.Sprintf("**Approved** by `%s` (rule `%s` of ManagementCluster %s) through machinery-order-service.",
 			dec.By, dec.Rule, mc.Name)
+		if approval.Self(o, job.action, dec.By) != "" {
+			body += " This is a self-approval: the rule has `selfApproval`."
+		}
 		if dec.Comment != "" {
 			body += "\n\n> " + dec.Comment
 		}
@@ -109,6 +112,9 @@ func (r *OrderReconciler) approvedPR(ctx context.Context, o *v1alpha1.Order, pr 
 			return ctrl.Result{}, err
 		}
 		msg := decisionText(job.verb, dec)
+		if approval.Self(o, job.action, dec.By) != "" {
+			msg += " (self-approval)"
+		}
 		o.Status.History = append(o.Status.History, v1alpha1.PhaseTransition{
 			Phase: o.Status.Phase, Time: metav1.Now(), Message: msg, Event: job.event,
 		})
@@ -128,6 +134,10 @@ func (r *OrderReconciler) approvedPR(ctx context.Context, o *v1alpha1.Order, pr 
 	case !approval.Covers(*rule, o.Spec.Template):
 		set(metav1.ConditionFalse, "RuleGone", fmt.Sprintf("rule %s no longer covers template %s; a human merges", rule.Name, o.Spec.Template))
 		note(fmt.Sprintf("stopped, rule %s no longer covers the order; a human merges", rule.Name))
+		return wait, nil
+	case !rule.SelfApproval && approval.Self(o, job.action, dec.By) != "":
+		set(metav1.ConditionFalse, "RuleGone", fmt.Sprintf("rule %s no longer allows self-approval; a human merges", rule.Name))
+		note(fmt.Sprintf("stopped, rule %s no longer allows self-approval; a human merges", rule.Name))
 		return wait, nil
 	case dec.CommitSHA != "" && pr.HeadSHA != dec.CommitSHA:
 		set(metav1.ConditionFalse, "HeadMoved", fmt.Sprintf("the pull request changed since the approval (approved %s, head %s); a human decides",

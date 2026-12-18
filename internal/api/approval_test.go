@@ -341,3 +341,115 @@ func TestApproveRejectTeardown(t *testing.T) {
 		t.Errorf("closed teardown: %d %v", code, out)
 	}
 }
+
+// A rule with selfApproval lets its approvers approve their own order and
+// the teardown they asked for; without it they are refused as before.
+func TestApproveSelfApprovalRule(t *testing.T) {
+	s := newSetup(t, true)
+	ctx := context.Background()
+	alice := s.token(t, "alice", "backstage-team-platform")
+	dave := s.token(t, "dave", "backstage-team-other")
+
+	get := func(id string) *v1alpha1.Order {
+		t.Helper()
+		o := &v1alpha1.Order{}
+		if err := s.c.Get(ctx, client.ObjectKey{Namespace: "orders", Name: id}, o); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	call := func(token, id, what string) (int, map[string]any) {
+		t.Helper()
+		rec, out := s.do(t, "POST", "/api/v1/orders/"+id+"/"+what, token, nil)
+		return rec.Code, out
+	}
+	errOf := func(out map[string]any) string { s, _ := out["error"].(string); return s }
+	approvable := func(token string) int {
+		t.Helper()
+		rec, out := s.do(t, "GET", "/api/v1/orders?approvable=true", token, nil)
+		if rec.Code != 200 {
+			t.Fatalf("approvable: %d %v", rec.Code, out)
+		}
+		return len(out["items"].([]any))
+	}
+	order := func(token, name string) string {
+		t.Helper()
+		rec, out := s.do(t, "POST", "/api/v1/orders", token, map[string]any{
+			"template": "native-vm-labda-vsphere", "managementCluster": "machinery",
+			"parameters": map[string]any{"name": name},
+		})
+		if rec.Code != 201 {
+			t.Fatalf("order: %d %v", rec.Code, out)
+		}
+		id := out["metadata"].(map[string]any)["name"].(string)
+		o := get(id)
+		o.Status.Phase = v1alpha1.PhasePROpen
+		o.Status.Delivery = &v1alpha1.DeliveryStatus{CommitSHA: "abc123", PullRequest: &v1alpha1.PullRequest{Number: 1, State: "open"}}
+		if err := s.c.Status().Update(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	rules := func(r ...v1alpha1.ApprovalRule) {
+		t.Helper()
+		mc := &v1alpha1.ManagementCluster{}
+		if err := s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+			t.Fatal(err)
+		}
+		mc.Spec.Approval = &v1alpha1.Approval{Rules: r}
+		if err := s.c.Update(ctx, mc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	both := []v1alpha1.AutoMergeAction{v1alpha1.ActionOrder, v1alpha1.ActionTeardown}
+	platform := []string{"group:default/platform"}
+
+	// Without selfApproval: refused, and not in alice's approvable list.
+	rules(v1alpha1.ApprovalRule{Name: "platform", Groups: platform, Actions: both})
+	id := order(alice, "s1")
+	if code, out := call(alice, id, "approve"); code != 403 || !strings.Contains(errOf(out), "you placed this order") {
+		t.Errorf("without selfApproval: %d %v", code, out)
+	}
+	if n := approvable(alice); n != 0 {
+		t.Errorf("approvable without selfApproval: %d", n)
+	}
+
+	// With it: alice approves her own order under that rule.
+	rules(v1alpha1.ApprovalRule{Name: "platform", Groups: platform, Actions: both, SelfApproval: true})
+	if n := approvable(alice); n != 1 {
+		t.Errorf("approvable with selfApproval: %d", n)
+	}
+	if code, out := call(alice, id, "approve"); code != 202 {
+		t.Fatalf("self-approve: %d %v", code, out)
+	}
+	if d := get(id).Spec.Decision; d == nil || d.By != "user:default/alice" || d.Rule != "platform" || d.Decision != v1alpha1.DecisionApproved {
+		t.Errorf("decision: %+v", d)
+	}
+
+	// The teardown she asked for of her own order, too.
+	id2 := order(alice, "s2")
+	o := get(id2)
+	now := metav1.Now()
+	o.Spec.Teardown = &v1alpha1.TeardownRequest{Attempt: 1, RequestedBy: "user:default/alice", RequestedAt: &now, Reason: "done"}
+	if err := s.c.Update(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	o = get(id2)
+	o.Status.Phase = v1alpha1.PhaseTeardownPROpen
+	o.Status.Delivery.PullRequest.State = "merged"
+	o.Status.Teardown = &v1alpha1.TeardownStatus{Attempt: 1, FromPhase: v1alpha1.PhaseReady, Delivery: &v1alpha1.DeliveryStatus{
+		CommitSHA: "def456", PullRequest: &v1alpha1.PullRequest{Number: 2, State: "open"},
+	}}
+	if err := s.c.Status().Update(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call(alice, id2, "approve"); code != 202 {
+		t.Fatalf("self-approve teardown: %d %v", code, out)
+	}
+
+	// selfApproval does not make anyone an approver.
+	id3 := order(dave, "s3")
+	if code, out := call(dave, id3, "approve"); code != 403 || !strings.Contains(errOf(out), "you placed this order") {
+		t.Errorf("dave: %d %v", code, out)
+	}
+}

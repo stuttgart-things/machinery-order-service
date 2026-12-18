@@ -136,8 +136,8 @@ spec:
                     type: string
                   rules:
                     description: |-
-                      Rules: an approver must match one of them. The orderer never
-                      approves their own order.
+                      Rules: an approver must match one of them. The orderer does not
+                      approve their own order, unless the rule has selfApproval.
                     items:
                       description: |-
                         ApprovalRule lets some users and groups approve or reject some
@@ -170,6 +170,14 @@ spec:
                         name:
                           minLength: 1
                           type: string
+                        selfApproval:
+                          description: |-
+                            SelfApproval lets the rule's approvers approve what is their own as
+                            well: an order they placed or own, and a teardown they asked for or
+                            of such an order. Meant for platform engineers, whose own orders
+                            would otherwise wait for a colleague. Off by default; the pull
+                            request comment and the history call it a self-approval.
+                          type: boolean
                         templates:
                           description: Templates the rule covers; empty = any.
                           items:
