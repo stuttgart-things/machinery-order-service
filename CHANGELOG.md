@@ -1,3 +1,10 @@
+# [0.36.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.35.0...v0.36.0) (2026-12-19)
+
+
+### Features
+
+* **intake:** who may name which clusters in an order ([#106](https://github.com/stuttgart-things/machinery-order-service/issues/106)) ([#108](https://github.com/stuttgart-things/machinery-order-service/issues/108)) ([1e3b2a4](https://github.com/stuttgart-things/machinery-order-service/commit/1e3b2a43b74c257412ca02b54c74dfc7e38cbd8c))
+
 # [0.35.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.34.2...v0.35.0) (2026-12-18)
 
 
