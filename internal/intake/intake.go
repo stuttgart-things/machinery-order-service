@@ -126,6 +126,9 @@ func UserParameters(o *v1alpha1.Order) (map[string]any, error) {
 	return decode(o.Spec.Parameters)
 }
 
+// Decode decodes a parameters object (spec.parameters, rendered.parameters).
+func Decode(raw *runtime.RawExtension) (map[string]any, error) { return decode(raw) }
+
 func decode(raw *runtime.RawExtension) (map[string]any, error) {
 	out := map[string]any{}
 	if raw == nil || len(raw.Raw) == 0 {
@@ -550,6 +553,60 @@ func AdoptConventionFor(o *v1alpha1.Order, xr *v1alpha1.ObjectRef) Convention {
 	return Convention{
 		Branch: "adopt/" + xr.Name,
 		Title:  fmt.Sprintf("chore(machinery): adopt %s %s as order %s", xr.Kind, xr.Name, o.Name),
+		Body:   b.String(),
+	}
+}
+
+// ChangeLabel is the label of a change-claim pull request, as the fleet
+// repo's dispatch-change-claim.yaml sets it.
+const ChangeLabel = "change-claim"
+
+// ChangeConventionFor is the change-claim pull request of o's change
+// (docs/adr/0009-change-an-order.md). The branch prefix change-claim/ is
+// what the fleet repo's pr-claim-change.yaml gates (claim-change.py
+// verify-pr: one claim file, only the allowed paths); title and label
+// follow dispatch-change-claim.yaml. changes are "param: old -> new" lines.
+func ChangeConventionFor(o *v1alpha1.Order, files, changes []string) Convention {
+	x := o.Status.XRRef
+	ns := x.Namespace
+	if ns == "" {
+		ns = "default"
+	}
+	c := o.Spec.Change
+	var b strings.Builder
+	_, _ = fmt.Fprintf(&b, "Changes order `%s`:\n\n", o.Name)
+	b.WriteString("| | |\n|---|---|\n")
+	_, _ = fmt.Fprintf(&b, "| Kind | `%s` |\n| Name | `%s/%s` |\n", x.Kind, ns, x.Name)
+	if d := o.Status.Delivery; d != nil && d.PullRequest != nil {
+		_, _ = fmt.Fprintf(&b, "| Ordered in | %s |\n", d.PullRequest.URL)
+	}
+	if o.Spec.RequestedBy != "" {
+		_, _ = fmt.Fprintf(&b, "| Ordered by | `%s` |\n", o.Spec.RequestedBy)
+	}
+	if c != nil && c.RequestedBy != "" {
+		_, _ = fmt.Fprintf(&b, "| Requested by | `%s` |\n", c.RequestedBy)
+	}
+	if c != nil {
+		_, _ = fmt.Fprintf(&b, "| Change | %d |\n", c.Attempt)
+	}
+	b.WriteString("\n")
+	if c != nil && c.Reason != "" {
+		_, _ = fmt.Fprintf(&b, "**Reason:** %s\n\n", c.Reason)
+	}
+	b.WriteString("Parameters:\n\n")
+	for _, ch := range changes {
+		_, _ = fmt.Fprintf(&b, "- %s\n", ch)
+	}
+	b.WriteString("\nFiles:\n\n")
+	for _, f := range files {
+		_, _ = fmt.Fprintf(&b, "- `%s`\n", f)
+	}
+	b.WriteString("\n**Merging changes the object in place.** `pr-claim-change.yaml` checks that this changes only " +
+		"what may change. Once it is merged, Flux applies the file and Crossplane reconciles the object.\n")
+	_, _ = fmt.Fprintf(&b, "\nOrder ID: `%s`\n\n---\n*Opened by machinery-order-service (change)*\n", o.Name)
+	return Convention{
+		Branch: "change-claim/" + x.Name,
+		Title:  fmt.Sprintf("Change claim: %s/%s (%s)", x.Kind, x.Name, strings.Join(changes, ", ")),
 		Body:   b.String(),
 	}
 }

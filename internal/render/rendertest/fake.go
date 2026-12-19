@@ -22,6 +22,8 @@ type Fake struct {
 	Err error
 	// Identity is the template's identity-bound parameters.
 	Identity map[string]string
+	// Changeable is the templates' changeable parameters (ADR 0009).
+	Changeable map[string]bool
 	// Params are the parameters seen by Render, in order.
 	Params []map[string]any
 	// XR is the template's spec.xr; nil declares none.
@@ -66,13 +68,13 @@ func (f *Fake) Template(_ context.Context, name, token string) (*render.Template
 	xr := f.XR
 	if o, ok := f.others[name]; ok {
 		if o.render != nil {
-			return &render.Template{Name: name, Type: name, XR: o.xr, Identity: f.Identity, Usage: f.Usage, PlatformUsage: f.PlatformUsage}, nil
+			return &render.Template{Name: name, Type: name, XR: o.xr, Identity: f.Identity, Changeable: f.Changeable, Usage: f.Usage, PlatformUsage: f.PlatformUsage}, nil
 		}
 		xr = o.xr
 	}
 	return &render.Template{Name: name, Type: "xr-native-vm", XR: xr, Defaults: map[string]any{
 		"templateName": "labda-vsphere", "use_case": "baseos", "size": "medium",
-	}, Identity: f.Identity, Usage: f.Usage, PlatformUsage: f.PlatformUsage}, nil
+	}, Identity: f.Identity, Changeable: f.Changeable, Usage: f.Usage, PlatformUsage: f.PlatformUsage}, nil
 }
 
 // RenderEffective is Render plus Effective under params, nil without

@@ -28,6 +28,10 @@ import (
 // TrailerKey is the commit trailer naming the order.
 const TrailerKey = "Order-Id"
 
+// AttemptTrailerKey tells deliveries of one order on the same branch apart
+// (Request.Attempt).
+const AttemptTrailerKey = "Order-Attempt"
+
 // File is one file of an order. Delete removes it instead (a teardown):
 // Content is ignored, and its entry in a kustomization.yaml next to it goes
 // as well.
@@ -35,7 +39,7 @@ type File struct {
 	Path    string
 	Content string
 	Delete  bool
-	// Replace changes a file that exists on the base branch (adopt): its
+	// Replace changes a file that exists on the base branch (adopt, change): its
 	// content there must still have the hex SHA-256 BaseSHA256, and no
 	// kustomization.yaml is touched.
 	Replace    bool
@@ -60,6 +64,11 @@ type Request struct {
 	Files      []File
 	// Labels are added to the pull request.
 	Labels []string
+	// Attempt, when set, tells deliveries of one order on the same branch
+	// apart (change-claim/<xr> for each change, ADR 0009): the commit
+	// carries "Order-Attempt: <attempt>" too, and only a commit with the same
+	// attempt is this delivery's.
+	Attempt string
 }
 
 // Result is what Open did.
@@ -159,10 +168,12 @@ func notFound(resp *github.Response, err error) bool {
 }
 
 // HasTrailer reports whether a commit message carries "Order-Id: id".
-func HasTrailer(message, id string) bool {
+func HasTrailer(message, id string) bool { return hasKV(message, TrailerKey, id) }
+
+func hasKV(message, key, value string) bool {
 	for _, line := range strings.Split(message, "\n") {
 		k, v, ok := strings.Cut(line, ":")
-		if ok && strings.EqualFold(strings.TrimSpace(k), TrailerKey) && strings.TrimSpace(v) == id {
+		if ok && strings.EqualFold(strings.TrimSpace(k), key) && strings.TrimSpace(v) == value {
 			return true
 		}
 	}
@@ -174,12 +185,22 @@ func CommitMessage(title, id string) string {
 	return title + "\n\n" + TrailerKey + ": " + id + "\n"
 }
 
-func (g *GitHub) commitIsOurs(ctx context.Context, owner, repo, sha, id string) (bool, error) {
+// commitMessage is CommitMessage plus the attempt trailer when r has one.
+func commitMessage(r Request) string {
+	m := CommitMessage(r.Title, r.OrderID)
+	if r.Attempt != "" {
+		m += AttemptTrailerKey + ": " + r.Attempt + "\n"
+	}
+	return m
+}
+
+func (g *GitHub) commitIsOurs(ctx context.Context, owner, repo, sha string, r Request) (bool, error) {
 	c, _, err := g.Client.Git.GetCommit(ctx, owner, repo, sha)
 	if err != nil {
 		return false, fmt.Errorf("reading commit %s: %w", sha, err)
 	}
-	return HasTrailer(c.GetMessage(), id), nil
+	m := c.GetMessage()
+	return HasTrailer(m, r.OrderID) && (r.Attempt == "" || hasKV(m, AttemptTrailerKey, r.Attempt)), nil
 }
 
 // Open delivers r as a pull request. It is idempotent: a branch or pull
@@ -202,7 +223,7 @@ func (g *GitHub) Open(ctx context.Context, r Request) (*Result, error) {
 		return nil, fmt.Errorf("listing pull requests of %s: %w", r.Branch, err)
 	}
 	for _, pr := range prs {
-		ours, err := g.commitIsOurs(ctx, owner, repo, pr.GetHead().GetSHA(), r.OrderID)
+		ours, err := g.commitIsOurs(ctx, owner, repo, pr.GetHead().GetSHA(), r)
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +251,7 @@ func (g *GitHub) Open(ctx context.Context, r Request) (*Result, error) {
 		return nil, err
 	}
 	if sha != "" {
-		ours, err := g.commitIsOurs(ctx, owner, repo, sha, r.OrderID)
+		ours, err := g.commitIsOurs(ctx, owner, repo, sha, r)
 		if err != nil {
 			return nil, err
 		}
@@ -384,6 +405,9 @@ func (g *GitHub) commit(ctx context.Context, owner, repo string, r Request, res 
 			return &ConflictError{Msg: fmt.Sprintf("%s is not on %s any more", f.Path, r.BaseBranch)}
 		case f.Replace:
 			if sum := sha256.Sum256([]byte(current)); hex.EncodeToString(sum[:]) != f.BaseSHA256 {
+				if r.Attempt != "" {
+					return &ConflictError{Msg: fmt.Sprintf("%s changed on %s since the order last wrote it; change it in git or adopt it again", f.Path, r.BaseBranch)}
+				}
 				return &ConflictError{Msg: fmt.Sprintf("%s changed on %s since it was adopted; adopt it again", f.Path, r.BaseBranch)}
 			}
 			entries = append(entries, blob(f.Path, f.Content))
@@ -450,7 +474,7 @@ func (g *GitHub) commit(ctx context.Context, owner, repo string, r Request, res 
 		return fmt.Errorf("creating the tree: %w", err)
 	}
 	commit, _, err := g.Client.Git.CreateCommit(ctx, owner, repo, github.Commit{
-		Message: github.Ptr(CommitMessage(r.Title, r.OrderID)),
+		Message: github.Ptr(commitMessage(r)),
 		Tree:    tree,
 		Parents: []*github.Commit{{SHA: github.Ptr(baseSHA)}},
 	}, nil)

@@ -77,6 +77,8 @@ spec:
                 - Recovered
                 - Building
                 - Ready
+                - ChangePROpen
+                - Changing
                 - TeardownPROpen
                 - TearingDown
                 - Deleted

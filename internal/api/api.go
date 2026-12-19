@@ -13,6 +13,7 @@
 //	POST /api/v1/orders/{id}/approve    approve the open pull request: the service merges it (ADR 0007)
 //	POST /api/v1/orders/{id}/reject     reject it: the pull request is closed, the order Cancelled
 //	POST /api/v1/orders/{id}/teardown   remove what a merged order built (ADR 0003)
+//	POST /api/v1/orders/{id}/change     change what a Ready order built (ADR 0009)
 //	POST /api/v1/orders/{id}/dismiss    close a Failed/Cancelled order with nothing left
 //	POST /api/v1/recover                rebuild lost Orders from git, admins (ADR 0004)
 //	POST /api/v1/adopt                  take over a hand-written XR as an order, admins (ADR 0004)
@@ -167,6 +168,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/approve", s.approve)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/reject", s.reject)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/teardown", s.teardown)
+		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/change", s.change)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/dismiss", s.dismiss)
 		mux.HandleFunc("GET "+p+"/api/v1/messages", s.listMessages)
 		mux.HandleFunc("POST "+p+"/api/v1/messages/{id}/read", s.readMessage)
@@ -312,6 +314,8 @@ func TeardownRefused(o *v1alpha1.Order) string {
 		return "the order is torn down already"
 	case o.TeardownRunning():
 		return "a teardown of the order is running"
+	case o.ChangeRunning():
+		return "a change of the order is running; tear it down once it is decided"
 	case o.Status.Phase.BeforeMerge():
 		return "the order is not merged yet: cancel it instead"
 	case !o.Status.Phase.Teardownable():
