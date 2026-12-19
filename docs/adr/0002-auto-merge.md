@@ -71,7 +71,8 @@ The rules live in git with the cluster's other settings. Changing them is a revi
 - The controller requeues the order to `expiresAt`. Then, whatever phase the order is in:
   - before the merge (`Ordered`, `Placed`, `PROpen`): it is cancelled, the pull request closed. The message starts with `expired:`.
   - after the merge (`Merged`, `Applied`, `Building`, `Ready`, `Deleted`): the service asks for a teardown itself (`spec.teardown.requestedBy: service:machinery-order-service`, reason `expired: …`), auto-merged under the order's rule while it still allows teardowns, else a human merges. An order still `Building` is torn down as well; waiting for `Ready` would leave a VM that never becomes Ready.
-  - an order whose teardown was asked for already (by the runner, a person or a previous expiry) is left alone, also when that teardown was withdrawn: a human closed it on purpose.
+  - an order whose teardown was asked for already (by the runner, a person or a previous expiry) is left alone while it runs, and also once withdrawn when it was asked for at or after the expiry: a human closed it on purpose. A teardown withdrawn before the expiry no longer stops it (ADR 0008).
+- Order lifetimes chosen by the orderer, with a policy per cluster, warnings and extensions: ADR 0008. `maxLifetime` stays as an additional limit.
 
 `GET /api/v1/management-clusters` lists each cluster's rules. Personas and people can see what they may auto-merge without guessing.
 

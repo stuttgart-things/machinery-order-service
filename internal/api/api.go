@@ -55,6 +55,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/catalog"
 	"github.com/stuttgart-things/machinery-order-service/internal/clusterhealth"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
+	"github.com/stuttgart-things/machinery-order-service/internal/lifetime"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
 	"github.com/stuttgart-things/machinery-order-service/internal/targetclusters"
@@ -115,6 +116,10 @@ type CreateRequest struct {
 	// pass. Refused (403) unless a rule of the management cluster allows it
 	// (docs/adr/0002-auto-merge.md).
 	AutoMerge bool `json:"autoMerge,omitempty"`
+	// Lifetime is how long the order lives, e.g. 7d or 36h (#30,
+	// docs/adr/0008-order-lifetime.md); empty = the cluster's default, if
+	// it has one. Longer than the cluster's max: 400 with fields.lifetime.
+	Lifetime string `json:"lifetime,omitempty"`
 }
 
 // CancelRequest is the body of POST /api/v1/orders/{id}/cancel.
@@ -168,6 +173,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/reject", s.reject)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/teardown", s.teardown)
 		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/dismiss", s.dismiss)
+		mux.HandleFunc("POST "+p+"/api/v1/orders/{id}/extend", s.extend)
 		mux.HandleFunc("GET "+p+"/api/v1/messages", s.listMessages)
 		mux.HandleFunc("POST "+p+"/api/v1/messages/{id}/read", s.readMessage)
 		mux.HandleFunc("POST "+p+"/api/v1/recover", s.recover)
@@ -712,10 +718,16 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 			o.Spec.AutoMerge.ExpiresAt = &exp
 		}
 	}
+	pol := lifetime.Resolve(mc.Spec.Lifetime, requestedBy, requestedByGroups, req.Template)
+	lt, err := lifetime.Intake(pol, req.Lifetime, time.Now())
+	if err != nil {
+		return http.StatusBadRequest, ErrorResponse{Error: err.Error(), Fields: map[string]string{"lifetime": err.Error()}}
+	}
+	o.Spec.Lifetime = lt
 	if err := s.Client.Create(ctx, o); err != nil {
 		return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
 	}
-	slog.Info("order accepted", "order", id, "template", req.Template, "cluster", mc.Name, "placedBy", placedBy, "requestedBy", requestedBy, "autoMerge", req.AutoMerge)
+	slog.Info("order accepted", "order", id, "template", req.Template, "cluster", mc.Name, "placedBy", placedBy, "requestedBy", requestedBy, "autoMerge", req.AutoMerge, "lifetime", lt != nil)
 	s.markAccepted(ctx, o)
 	return http.StatusCreated, typed(o)
 }
@@ -1176,6 +1188,9 @@ type ClusterInfo struct {
 	// TargetClusters lists who may name which clusters in an order's
 	// cluster parameters (#106); unset: only admins.
 	TargetClusters *v1alpha1.TargetClusters `json:"targetClusters,omitempty"`
+	// Lifetime is how long orders live here (#30): default, max,
+	// warnBefore and rules; unset: no expiry.
+	Lifetime *v1alpha1.Lifetime `json:"lifetime,omitempty"`
 	// Ready is True, False or Unknown (no machinery, not checked yet, or
 	// the last check is stale). False refuses orders like cordoned (#31).
 	Ready        string `json:"ready"`
@@ -1216,7 +1231,8 @@ func (s *Server) Clusters(ctx context.Context, c *Caller) ([]ClusterInfo, error)
 			Name: mc.Name, Lab: mc.Spec.Lab, Cordoned: mc.Spec.Cordoned,
 			Repository: mc.Spec.GitOps.Repository, OrdersPath: mc.Spec.GitOps.OrdersPath,
 			AutoMerge: mc.Spec.AutoMerge, Approval: mc.Spec.Approval, TargetClusters: mc.Spec.TargetClusters,
-			Ready: string(ready), ReadyMessage: msg,
+			Lifetime: mc.Spec.Lifetime,
+			Ready:    string(ready), ReadyMessage: msg,
 			Conditions: mc.Status.Conditions, CheckedAt: mc.Status.CheckedAt,
 			AllowedKinds: mc.Spec.AllowedKinds,
 			OrderRoles:   mc.Spec.OrderRoles, PlacementPriority: mc.Spec.PlacementPriority, Open: open(mc),

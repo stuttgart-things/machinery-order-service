@@ -34,6 +34,7 @@ import (
 	orderv1 "github.com/stuttgart-things/machinery-order-service/api/proto/order/v1"
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/api"
+	"github.com/stuttgart-things/machinery-order-service/internal/lifetime"
 )
 
 // Server implements orderv1.OrderServiceServer on top of api.Server.
@@ -180,6 +181,7 @@ func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReques
 	code, body := s.API.Create(ctx, c, api.CreateRequest{
 		Template: req.GetTemplate(), ManagementCluster: req.GetManagementCluster(),
 		Parameters: req.GetParameters().AsMap(), Reason: req.GetReason(), AutoMerge: req.GetAutoMerge(),
+		Lifetime: req.GetLifetime(),
 	})
 	return result(code, s.API.ForCaller(c, body), true)
 }
@@ -333,6 +335,18 @@ func (s *Server) RejectOrder(ctx context.Context, req *orderv1.RejectOrderReques
 	return result(code, s.API.ForCaller(c, body), false)
 }
 
+// ExtendOrder implements orderv1.OrderServiceServer.
+func (s *Server) ExtendOrder(ctx context.Context, req *orderv1.ExtendOrderRequest) (*orderv1.Order, error) {
+	c := caller(ctx)
+	r := api.ExtendRequest{Lifetime: req.GetLifetime(), ResourceVersion: req.GetResourceVersion()}
+	if req.GetUntil() != nil {
+		u := req.GetUntil().AsTime()
+		r.Until = &u
+	}
+	code, body := s.API.Extend(ctx, c, req.GetId(), r)
+	return result(code, s.API.ForCaller(c, body), false)
+}
+
 // ListMessages implements orderv1.OrderServiceServer.
 func (s *Server) ListMessages(ctx context.Context, req *orderv1.ListMessagesRequest) (*orderv1.ListMessagesResponse, error) {
 	ms, err := s.API.Messages(ctx, caller(ctx), req.GetView(), req.GetUnreadOnly())
@@ -399,9 +413,30 @@ func (s *Server) ListManagementClusters(ctx context.Context, _ *orderv1.ListMana
 				mc.ApprovalRules = append(mc.ApprovalRules, &orderv1.ApprovalRule{Name: r.Name, Users: r.Users, Groups: r.Groups, Templates: r.Templates})
 			}
 		}
+		mc.Lifetime = lifetimePolicy(c.Lifetime)
 		out.Clusters = append(out.Clusters, mc)
 	}
 	return out, nil
+}
+
+func dur(d *metav1.Duration) string {
+	if d == nil {
+		return ""
+	}
+	return lifetime.Format(d.Duration)
+}
+
+func lifetimePolicy(l *v1alpha1.Lifetime) *orderv1.LifetimePolicy {
+	if l == nil {
+		return nil
+	}
+	p := &orderv1.LifetimePolicy{Default: dur(l.Default), Max: dur(l.Max), WarnBefore: dur(l.WarnBefore)}
+	for _, r := range l.Rules {
+		p.Rules = append(p.Rules, &orderv1.LifetimeRule{
+			Name: r.Name, Users: r.Users, Groups: r.Groups, Templates: r.Templates, Default: dur(r.Default), Max: dur(r.Max),
+		})
+	}
+	return p
 }
 
 func lists(m map[string][]string) map[string]*orderv1.StringList {
@@ -459,6 +494,17 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 		out.AutoMergeRule = am.Rule
 	}
 	out.Decision = decision(o.Spec.Decision)
+	out.ExpiresAt = ts(o.ExpiresAt())
+	if lt := o.Spec.Lifetime; lt != nil {
+		pl := &orderv1.Lifetime{
+			Requested: lifetime.Format(lt.Requested.Duration), Source: lt.Source, Rule: lt.Rule,
+			ExpiresAt: ts(&lt.ExpiresAt), Limit: ts(lt.Limit),
+		}
+		for _, x := range lt.Extensions {
+			pl.Extensions = append(pl.Extensions, &orderv1.LifetimeExtension{By: x.By, At: ts(&x.At), From: ts(&x.From), To: ts(&x.To)})
+		}
+		out.Lifetime = pl
+	}
 	if t := o.Spec.Teardown; t != nil {
 		td := &orderv1.Teardown{Attempt: int32(t.Attempt), RequestedBy: t.RequestedBy, Reason: t.Reason}
 		if t.AutoMerge != nil {

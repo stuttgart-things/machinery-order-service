@@ -171,7 +171,9 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
     {{with .Spec.RequestedBy}}<dt>Requested by</dt><dd><code>{{.}}</code></dd>{{end}}
     {{with .Spec.Reason}}<dt>Reason</dt><dd>{{.}}</dd>{{end}}
     {{with .Spec.Decision}}<dt>{{.Decision}}</dt><dd><code>{{.By}}</code>{{with .Rule}} <span class="muted">rule {{.}}</span>{{end}}{{with .Comment}} &mdash; {{.}}{{end}}</dd>{{end}}
-    {{with .Spec.AutoMerge}}<dt>Auto-merge</dt><dd>rule <code>{{.Rule}}</code></dd>{{with .ExpiresAt}}<dt>Expires</dt><dd>{{.UTC.Format "2006-01-02 15:04:05"}} UTC <span class="muted">torn down by the service when it runs out</span></dd>{{end}}{{end}}
+    {{with .Spec.AutoMerge}}<dt>Auto-merge</dt><dd>rule <code>{{.Rule}}</code></dd>{{end}}
+    {{with .Spec.Lifetime}}<dt>Lifetime</dt><dd>{{lifetime .Requested.Duration}} <span class="muted">{{if eq .Source "default"}}the cluster's default{{else}}asked for at the order{{end}}{{with .Rule}}, rule {{.}}{{end}}{{with .Limit}}; extendable until {{.UTC.Format "2006-01-02 15:04"}} UTC{{end}}{{with .Extensions}}; extended {{len .}}&times;{{end}}</span></dd>{{end}}
+    {{if not (or .Status.Phase.Terminal .TornDown)}}{{with .ExpiresAt}}<dt>Expires</dt><dd>{{.UTC.Format "2006-01-02 15:04:05"}} UTC <span class="muted">{{in .Time}}; then the service asks for its teardown (cancels it before the merge)</span></dd>{{end}}{{end}}
     {{with .Status.Delivery}}
       {{with .PullRequest}}<dt>Pull request</dt><dd><a href="{{.URL}}" target="_blank" rel="noopener">#{{.Number}}</a> <span class="muted">{{.State}}</span></dd>{{end}}
       {{with .Branch}}<dt>Branch</dt><dd><code>{{.}}</code></dd>{{end}}
@@ -228,6 +230,17 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
   <div class="result"></div>
 </form>
 {{end}}
+{{end}}
+{{if .CanExtend}}
+<h2>Extend</h2>
+<p class="muted">Moves the expiry later, counted from now{{with .Order.Spec.Lifetime.Limit}}, up to {{.UTC.Format "2006-01-02 15:04"}} UTC at the latest{{end}}. Empty: by {{lifetime .Order.Spec.Lifetime.Requested.Duration}}.{{if eq .Order.Status.Phase "TeardownPROpen"}} The service then closes its teardown pull request.{{end}}</p>
+<form hx-post="ui/orders/{{.Order.Name}}/extend" hx-target="#detail"
+      ` + swapErrors + `>
+  <input type="hidden" name="resourceVersion" value="{{.Order.ResourceVersion}}">
+  <input type="text" name="lifetime" maxlength="20" placeholder="e.g. 7d, 36h (optional)">
+  <button type="submit">Extend</button>
+  <div class="result"></div>
+</form>
 {{end}}
 {{if .CanTearDown}}
 <h2>Tear down</h2>

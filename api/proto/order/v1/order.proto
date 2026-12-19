@@ -54,6 +54,14 @@ service OrderService {
   // TeardownPROpen the teardown pull request is closed and the order goes
   // back to where the teardown started.
   rpc RejectOrder(RejectOrderRequest) returns (Order);
+  // ExtendOrder moves the expiry of an order with a lifetime later
+  // (POST /api/v1/orders/{id}/extend, #30, docs/adr/0008-order-lifetime.md):
+  // by lifetime from now, until a time, or by the lifetime given at intake,
+  // up to the order's limit. InvalidArgument past the limit or when not
+  // later; FailedPrecondition without a lifetime, once torn down, or while
+  // a human's teardown runs. Extending an expired order whose teardown the
+  // service asked for closes that pull request.
+  rpc ExtendOrder(ExtendOrderRequest) returns (Order);
   // ListManagementClusters lists where orders can go
   // (GET /api/v1/management-clusters).
   // ListMessages lists the caller's inbox (GET /api/v1/messages, #73):
@@ -88,6 +96,9 @@ message CreateOrderRequest {
   // auto_merge asks the service to merge the pull request once its checks
   // pass; PermissionDenied unless a rule of the cluster allows it.
   bool auto_merge = 5;
+  // lifetime is how long the order lives, e.g. "7d" or "36h" (#30); empty =
+  // the cluster's default, if any. InvalidArgument past the cluster's max.
+  string lifetime = 6;
 }
 
 message GetOrderRequest {
@@ -155,6 +166,14 @@ message TeardownOrderRequest {
   string resource_version = 4;
 }
 
+message ExtendOrderRequest {
+  string id = 1;
+  // lifetime is the new lifetime from now, e.g. "7d"; until a time instead.
+  // Neither: by the lifetime given at intake, up to the limit.
+  string lifetime = 2;
+  google.protobuf.Timestamp until = 3;
+  string resource_version = 4;
+}
 message DismissOrderRequest {
   string id = 1;
   // resource_version, when set, must still be the order's (Aborted
@@ -218,6 +237,8 @@ message ManagementCluster {
   // (docs/adr/0007-approval.md); empty: approval through the API is off.
   repeated ApprovalRule approval_rules = 14;
   string approval_method = 15;
+  // lifetime is how long orders live here (#30); unset: no expiry.
+  LifetimePolicy lifetime = 16;
 }
 
 message ApprovalRule {
@@ -324,6 +345,48 @@ message Order {
   Usage usage = 23;
   // decision is an approval or rejection through the API, if any.
   Decision decision = 24;
+  // lifetime is the order's lifetime (#30), if it has one.
+  Lifetime lifetime = 25;
+  // expires_at is when the order runs out: its lifetime or its auto-merge
+  // rule's max_lifetime, whichever is earlier; unset when it does not.
+  google.protobuf.Timestamp expires_at = 26;
+}
+
+message Lifetime {
+  // requested is the lifetime given at intake, e.g. "7d".
+  string requested = 1;
+  // source is orderer or default.
+  string source = 2;
+  string rule = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  // limit is the latest expires_at an extension may reach; unset = none.
+  google.protobuf.Timestamp limit = 5;
+  repeated LifetimeExtension extensions = 6;
+}
+
+message LifetimeExtension {
+  string by = 1;
+  google.protobuf.Timestamp at = 2;
+  google.protobuf.Timestamp from = 3;
+  google.protobuf.Timestamp to = 4;
+}
+
+message LifetimePolicy {
+  // default, max and warn_before as durations ("7d", "30d", "1d"); empty =
+  // none (warn_before: 1d).
+  string default = 1;
+  string max = 2;
+  string warn_before = 3;
+  repeated LifetimeRule rules = 4;
+}
+
+message LifetimeRule {
+  string name = 1;
+  repeated string users = 2;
+  repeated string groups = 3;
+  repeated string templates = 4;
+  string default = 5;
+  string max = 6;
 }
 
 message Decision {

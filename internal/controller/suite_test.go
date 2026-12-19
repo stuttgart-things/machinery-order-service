@@ -166,8 +166,8 @@ func (e *env) startManager(t *testing.T) {
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
 		Renderer: e.renderer, Git: gh, Repo: gh, Machinery: e.machinery, Namespace: "default",
 		PRPoll: 100 * time.Millisecond, LivePoll: 100 * time.Millisecond, ReadyPoll: 100 * time.Millisecond,
-		AutoMergeSettle: 2 * time.Second,
-		Notify:          e.sent, Homerun: notify.Target{URL: "http://homerun.global"}, PublicURL: "https://orders.example/orders",
+		AutoMergeSettle: 2 * time.Second, ExpiryReminderEvery: time.Second,
+		Notify: e.sent, Homerun: notify.Target{URL: "http://homerun.global"}, PublicURL: "https://orders.example/orders",
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)

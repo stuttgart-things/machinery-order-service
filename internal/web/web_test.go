@@ -646,3 +646,48 @@ func TestInbox(t *testing.T) {
 		t.Errorf("rows:\n%s", rows)
 	}
 }
+
+// TestExtendButton: an order with a lifetime shows it and can be extended
+// by whoever may see it (#30).
+func TestExtendButton(t *testing.T) {
+	iss := authtest.NewIssuer(t)
+	a, err := auth.New(auth.Config{Issuer: iss.URL(), Audiences: []string{"x"}, CAFile: iss.CAFile, TrustForwardedUser: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := order("ord-l", "user:default/alice", v1alpha1.PhaseReady)
+	now := time.Now().Truncate(time.Second)
+	limit := metav1.NewTime(now.Add(30 * 24 * time.Hour))
+	o.Spec.Lifetime = &v1alpha1.OrderLifetime{
+		Requested: metav1.Duration{Duration: 7 * 24 * time.Hour}, Source: "default",
+		ExpiresAt: metav1.NewTime(now.Add(2 * 24 * time.Hour)), Limit: &limit,
+	}
+	h, c := handler(t, a, o, order("ord-n", "user:default/alice", v1alpha1.PhaseReady))
+	alice := map[string]string{"X-Forwarded-User": "alice@sthings.example"}
+	_, body := get(t, h, "/orders/ui/orders/ord-l", alice)
+	for _, want := range []string{"<dt>Lifetime</dt><dd>7d", "the cluster's default", "<dt>Expires</dt>", "in 1d23h", `ui/orders/ord-l/extend`, "Empty: by 7d"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in\n%s", want, body)
+		}
+	}
+	if _, other := get(t, h, "/orders/ui/orders/ord-n", alice); strings.Contains(other, "/extend") {
+		t.Error("an order without a lifetime offers an extension")
+	}
+	_ = c.Get(context.Background(), client.ObjectKey{Namespace: "orders", Name: "ord-l"}, o)
+	form := url.Values{"resourceVersion": {o.ResourceVersion}, "lifetime": {"10d"}}
+	req := httptest.NewRequest("POST", "/orders/ui/orders/ord-l/extend", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Forwarded-User", "alice@sthings.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("extend: %d %s", rec.Code, rec.Body)
+	}
+	_ = c.Get(context.Background(), client.ObjectKey{Namespace: "orders", Name: "ord-l"}, o)
+	if x := o.Spec.Lifetime.Extensions; len(x) != 1 || x[0].By != "user:default/alice" {
+		t.Errorf("extensions %+v", x)
+	}
+	if !strings.Contains(rec.Body.String(), "extended 1&times;") {
+		t.Errorf("body after the extension:\n%s", rec.Body)
+	}
+}

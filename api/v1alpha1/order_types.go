@@ -35,6 +35,9 @@ const (
 	// so an Order with the finalizer, no phase and another UID here lost its
 	// status (#100).
 	UIDKey = "order.machinery.stuttgart-things.com/uid"
+	// ServiceRequester is the requester of what the service asks for
+	// itself: the teardown of an expired order (#27, #30).
+	ServiceRequester = "service:machinery-order-service"
 )
 
 // Phase is where an order stands, across git and the live side.
@@ -137,12 +140,13 @@ type Placement struct {
 	InfraTarget string `json:"infraTarget,omitempty"`
 }
 
-// OrderSpec is what was ordered. Only Cancel, Teardown and Decision change
-// after the intake.
+// OrderSpec is what was ordered. Only Cancel, Teardown, Decision and an
+// extension of Lifetime change after the intake.
 //
 // +kubebuilder:validation:XValidation:rule="self.template == oldSelf.template && self.placement == oldSelf.placement",message="template and placement are immutable"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.rendered) || (has(self.rendered) && self.rendered == oldSelf.rendered)",message="rendered is immutable once set"
 // +kubebuilder:validation:XValidation:rule="has(self.autoMerge) == has(oldSelf.autoMerge) && (!has(self.autoMerge) || self.autoMerge == oldSelf.autoMerge)",message="autoMerge is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.lifetime) == has(oldSelf.lifetime) && (!has(self.lifetime) || (self.lifetime.requested == oldSelf.lifetime.requested && self.lifetime.expiresAt >= oldSelf.lifetime.expiresAt && has(self.lifetime.limit) == has(oldSelf.lifetime.limit) && (!has(self.lifetime.limit) || self.lifetime.limit == oldSelf.lifetime.limit)))",message="lifetime is fixed at intake; an extension only moves expiresAt later, up to limit"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.decision) || (has(self.decision) && (self.decision == oldSelf.decision || (oldSelf.decision.decision == 'Approved' && self.decision.decision == 'Rejected')))",message="decision is immutable once set; only an approval may be followed by a rejection"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.teardown) || !has(oldSelf.teardown.decision) || (has(self.teardown) && (self.teardown.attempt != oldSelf.teardown.attempt || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision || (oldSelf.teardown.decision.decision == 'Approved' && self.teardown.decision.decision == 'Rejected')))))",message="teardown.decision is immutable once set within an attempt; only an approval may be followed by a rejection"
 type OrderSpec struct {
@@ -192,6 +196,14 @@ type OrderSpec struct {
 	// (docs/adr/0002-auto-merge.md). Unset: a human merges.
 	// +optional
 	AutoMerge *OrderAutoMerge `json:"autoMerge,omitempty"`
+	// Lifetime is how long the order lives (#30,
+	// docs/adr/0008-order-lifetime.md): set at intake from the orderer's
+	// lifetime or the ManagementCluster's default. Once expiresAt is reached
+	// the order is cancelled before its merge, or the service asks for its
+	// teardown after it. POST /api/v1/orders/{id}/extend moves expiresAt
+	// later, up to limit. Unset: no expiry (spec.autoMerge.expiresAt aside).
+	// +optional
+	Lifetime *OrderLifetime `json:"lifetime,omitempty"`
 	// Teardown asks to remove what the order built, through a delete-claim
 	// pull request (docs/adr/0003-teardown.md). Set by
 	// POST /api/v1/orders/{id}/teardown; a new request raises Attempt.
@@ -395,12 +407,83 @@ type OrderAutoMerge struct {
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
 }
 
-// ExpiresAt is when the order runs out, nil when it does not.
+// OrderLifetime is the lifetime of an order (#30).
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.limit) || self.expiresAt <= self.limit",message="expiresAt must not be after limit"
+type OrderLifetime struct {
+	// Requested is the lifetime asked for at intake: the orderer's, else
+	// the cluster's default. An extension without a duration extends by it.
+	Requested metav1.Duration `json:"requested"`
+	// Source is where Requested came from: orderer or default.
+	// +kubebuilder:validation:Enum=orderer;default
+	// +optional
+	Source string `json:"source,omitempty"`
+	// Rule is the ManagementCluster's lifetime rule that applied, if any.
+	// +optional
+	Rule string `json:"rule,omitempty"`
+	// ExpiresAt is when the order runs out; extensions move it later.
+	ExpiresAt metav1.Time `json:"expiresAt"`
+	// Limit is the latest ExpiresAt an extension may reach: the intake plus
+	// the policy's max, fixed at intake. Unset: no limit.
+	// +optional
+	Limit *metav1.Time `json:"limit,omitempty"`
+	// Extensions are the extensions, oldest first.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=100
+	Extensions []LifetimeExtension `json:"extensions,omitempty"`
+}
+
+// LifetimeExtension is one extension of an order's lifetime.
+type LifetimeExtension struct {
+	// By is who extended it (user:default/<name>).
+	// +optional
+	By string      `json:"by,omitempty"`
+	At metav1.Time `json:"at"`
+	// From is ExpiresAt before the extension, To after it.
+	From metav1.Time `json:"from"`
+	To   metav1.Time `json:"to"`
+}
+
+// LifetimeStatus is what the controller did about the lifetime.
+type LifetimeStatus struct {
+	// WarnedFor is the expiresAt the last warning was about; an extension
+	// arms the warning again.
+	// +optional
+	WarnedFor *metav1.Time `json:"warnedFor,omitempty"`
+	// Extensions is how many of spec.lifetime.extensions are in the
+	// history.
+	// +optional
+	Extensions int `json:"extensions,omitempty"`
+	// Reminders counts the reminders about the open teardown pull request
+	// of an expired order (attempt ReminderAttempt).
+	// +optional
+	Reminders int `json:"reminders,omitempty"`
+	// +optional
+	ReminderAttempt int `json:"reminderAttempt,omitempty"`
+	// +optional
+	RemindedAt *metav1.Time `json:"remindedAt,omitempty"`
+}
+
+// ExpiresAt is when the order runs out, nil when it does not: the earlier
+// of its lifetime (spec.lifetime) and its auto-merge rule's maxLifetime
+// (spec.autoMerge.expiresAt).
 func (o *Order) ExpiresAt() *metav1.Time {
-	if am := o.Spec.AutoMerge; am != nil {
-		return am.ExpiresAt
+	var e *metav1.Time
+	if am := o.Spec.AutoMerge; am != nil && am.ExpiresAt != nil {
+		e = am.ExpiresAt
 	}
-	return nil
+	if lt := o.Spec.Lifetime; lt != nil && (e == nil || lt.ExpiresAt.Before(e)) {
+		e = &lt.ExpiresAt
+	}
+	return e
+}
+
+// ExpiresByLifetime reports whether ExpiresAt is the order's lifetime
+// rather than its auto-merge rule's maxLifetime.
+func (o *Order) ExpiresByLifetime() bool {
+	e := o.ExpiresAt()
+	return e != nil && o.Spec.Lifetime != nil && e.Equal(&o.Spec.Lifetime.ExpiresAt)
 }
 
 // ExpiredAt reports whether the order ran out by now.
@@ -588,6 +671,17 @@ const (
 	// EventTeardownRejected: someone rejected the teardown (the entry of
 	// the phase the order goes back to).
 	EventTeardownRejected = "TeardownRejected"
+	// EventExpiryWarning: the order runs out soon (a note, #30).
+	EventExpiryWarning = "ExpiryWarning"
+	// EventExtended: someone extended the order's lifetime (a note).
+	EventExtended = "Extended"
+	// EventExpiryWithdrawn: the service closed its own teardown pull
+	// request because the lifetime was extended (the entry of the phase
+	// the order goes back to; not announced, Extended was).
+	EventExpiryWithdrawn = "ExpiryWithdrawn"
+	// EventExpiryReminder: the teardown pull request of an expired order is
+	// still open (a note in TeardownPROpen).
+	EventExpiryReminder = "ExpiryReminder"
 )
 
 // PhaseTransition is one step of the order's timeline.
@@ -598,7 +692,7 @@ type PhaseTransition struct {
 	// Event names what happened beyond the phase (AwaitingApproval,
 	// Approved, Rejected, and the same for teardowns), so notifications can
 	// tell them apart.
-	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected;TeardownAwaitingApproval;TeardownApproved;TeardownRejected
+	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected;TeardownAwaitingApproval;TeardownApproved;TeardownRejected;ExpiryWarning;Extended;ExpiryWithdrawn;ExpiryReminder
 	// +optional
 	Event string `json:"event,omitempty"`
 }
@@ -643,6 +737,15 @@ type OrderStatus struct {
 	// Teardown is the teardown's progress (spec.teardown).
 	// +optional
 	Teardown *TeardownStatus `json:"teardown,omitempty"`
+	// ExpiresAt is when the order runs out (Order.ExpiresAt: spec.lifetime
+	// or spec.autoMerge), kept by the controller for kubectl and clients;
+	// unset when it does not, or no longer can (terminal, torn down).
+	// +optional
+	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
+	// Lifetime is what the controller did about spec.lifetime (warnings,
+	// extensions in the history, reminders).
+	// +optional
+	Lifetime *LifetimeStatus `json:"lifetime,omitempty"`
 	// Owner is the stuttgart-things.com/owner annotation of the order's XR
 	// as machinery reports it, taken only from an XR whose order-id label
 	// is this order's. It counts for visibility only when spec.rendered has
@@ -673,7 +776,7 @@ type OrderStatus struct {
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="PR",type=string,JSONPath=`.status.delivery.pullRequest.url`,priority=1
 // +kubebuilder:printcolumn:name="Requested-By",type=string,JSONPath=`.spec.requestedBy`,priority=1
-// +kubebuilder:printcolumn:name="Expires",type=date,JSONPath=`.spec.autoMerge.expiresAt`,priority=1
+// +kubebuilder:printcolumn:name="Expires",type=date,JSONPath=`.status.expiresAt`,priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 type Order struct {
 	metav1.TypeMeta   `json:",inline"`

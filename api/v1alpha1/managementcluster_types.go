@@ -149,6 +149,60 @@ type AutoMergeRule struct {
 	MaxLifetime *metav1.Duration `json:"maxLifetime,omitempty"`
 }
 
+// Lifetime limits how long the cluster's orders live (#30,
+// docs/adr/0008-order-lifetime.md). An order gets a lifetime when the
+// orderer asks for one or the policy has a default; it is warned before it
+// runs out, may be extended up to the maximum, and its teardown is asked for
+// by the service once it ran out. Unset: orders live until someone tears
+// them down, as before.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.default) || !has(self.max) || duration(self.default) <= duration(self.max)",message="default must not exceed max"
+type Lifetime struct {
+	// Default is the lifetime of an order that asks for none; unset: such
+	// an order does not expire.
+	// +optional
+	Default *metav1.Duration `json:"default,omitempty"`
+	// Max is the longest lifetime an order may ask for, counted from the
+	// intake; extensions end there too. Unset: no limit.
+	// +optional
+	Max *metav1.Duration `json:"max,omitempty"`
+	// WarnBefore is how long before the expiry the orderer (or the owner)
+	// is warned. Unset: 24h; 0s: no warning.
+	// +optional
+	WarnBefore *metav1.Duration `json:"warnBefore,omitempty"`
+	// Rules override Default and Max for some orderers and templates; the
+	// first rule that matches wins, a field it leaves unset comes from
+	// above.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Rules []LifetimeRule `json:"rules,omitempty"`
+}
+
+// LifetimeRule is a lifetime policy for some orderers and templates. Unlike
+// an auto-merge rule it grants nothing, so a rule without users and groups
+// matches every orderer.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.default) || !has(self.max) || duration(self.default) <= duration(self.max)",message="default must not exceed max"
+type LifetimeRule struct {
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Users are orderers (user:default/<name>); with Groups empty too, any.
+	// +optional
+	Users []string `json:"users,omitempty"`
+	// Groups are the orderer's groups (group:default/<name>).
+	// +optional
+	Groups []string `json:"groups,omitempty"`
+	// Templates the rule covers; empty = any.
+	// +optional
+	Templates []string `json:"templates,omitempty"`
+	// +optional
+	Default *metav1.Duration `json:"default,omitempty"`
+	// +optional
+	Max *metav1.Duration `json:"max,omitempty"`
+}
+
 // AutoMergeAction is what a rule lets the service merge (auto-merge) or
 // its approvers decide (approval).
 // +kubebuilder:validation:Enum=order;teardown
@@ -284,6 +338,9 @@ type ManagementClusterSpec struct {
 	// decides.
 	// +optional
 	Approval *Approval `json:"approval,omitempty"`
+	// Lifetime limits how long orders live (#30, docs/adr/0008-order-lifetime.md).
+	// +optional
+	Lifetime *Lifetime `json:"lifetime,omitempty"`
 	// TargetClusters says who may name which clusters in an order's
 	// cluster parameters (#106). Unset: only admins may name a cluster.
 	// +optional

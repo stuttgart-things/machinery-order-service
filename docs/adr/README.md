@@ -11,3 +11,4 @@ One decision per file, numbered. A changed decision is a new ADR; the old one ge
 | [0005](0005-placement.md) | The service places orders that name no management cluster | accepted |
 | [0006](0006-product-contract.md) | Every orderable product states its contract | proposed |
 | [0007](0007-approval.md) | Approve or reject an order through the API | proposed |
+| [0008](0008-order-lifetime.md) | Orders can have a lifetime, are warned, extended and torn down when it runs out | proposed |
