@@ -76,7 +76,7 @@ on the base branch.
 | `POST` | `/api/v1/adopt` | `{"managementCluster", "path", "owner", "template", "parameters", "reason", "dryRun"}` → 201 (dry run 200) `{"orderID", "path", "kind", "name", "scope", "template", "owner", "added"}`. Admins only, and only where the cluster opens it: `spec.adoptKinds` (empty = off, 403) and a file in `spec.adoptPaths`. Takes over the hand-written XR in `path` as an order: a pull request `adopt/<xr>` adds only the `order-id` label and annotation, the `template` and `adopted-by` annotations and, when the file names none, `owner` (then required in the request). `template` optional (checked: its rendered XR must be of the XR's kind), else `adopted:<Kind>`. Refused: `spec.adoptExclude` of the cluster (403), a kind outside `allowedKinds`, an XR with an order-id already (409), a file in the orders directory ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `GET` | `/api/v1/templates` | `{"kind": "TemplateList", "items": [...]}`: the templates the caller may order, each with `managementClusters` and `placement` ([Template catalog](#template-catalog)). 401 without a bearer token |
 | `GET` | `/api/v1/templates/{name}` | one template's effective schema for the caller plus `managementClusters` and `placement`. claim-machinery-api's 4xx as it is; 404 when the caller may not order it (`mayOrder: false`) or no management cluster takes it |
-| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge", "approval", "allowedKinds", "orderRoles", "placementPriority", "open"}]}`: where orders can go, whether the cluster is healthy, what it can build, who may auto-merge what, and whether the caller may order there (`open`, [Placement](#placement)) |
+| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge", "approval", "targetClusters", "allowedKinds", "orderRoles", "placementPriority", "open"}]}`: where orders can go, whether the cluster is healthy, what it can build, who may auto-merge what, and whether the caller may order there (`open`, [Placement](#placement)) |
 | `GET` | `/ui/` | **My orders**, live through SSE |
 | `GET` | `/ui/?scope=all` | **All orders** (admins) or **All I may see** (own + the teams', ADR 0001), with orderer and group; `group=<group>` (or `-` for none) keeps one group, `sort=group` groups the rows. Group = the order's `owner`, else the orderer's groups at order time |
 | `GET` | `/ui/orders/{id}` | **Order detail**: timeline, files, PR/commit, order ID, Cancel, Approve/Reject (only for callers who may), Tear down (a human merges), Dismiss (`Failed`/`Cancelled`). Each action shows a refusal (4xx/5xx) with its reason in the form. The lists leave `Dismissed` orders out |
@@ -332,6 +332,40 @@ PlacementPolicy). Shown in `kubectl get mc` (column `Allowed`),
 `ListManagementClusters` (`allowed_kinds`). The scheduler (#25) is to use it
 as a filter when it picks a cluster, next to `cordoned`, `Ready` and
 `capabilities`.
+
+### Target clusters
+
+Some templates hand something to other clusters: `clusters` of
+`minio-bucket` (kcl `xr-minio-bucket` 0.9.0+, stuttgart-things#5615) gives
+every named cluster its own MinIO user and its keys in Vault at
+`minio-buckets/clusters/<cluster>/<bucket>`, which that cluster's External
+Secrets read. Naming a cluster there is a right of its own (#106):
+`spec.targetClusters` says who may name which clusters.
+
+```yaml
+spec:
+  targetClusters:
+    parameters: [clusters]          # default; a comma-separated string or a list
+    rules:
+      - name: apps-team
+        groups: [group:default/apps]   # from the token's roles, as in approval rules
+        clusters: [apps-*]             # names or shell patterns, * = any
+      - name: martin
+        users: [user:default/martin]
+        clusters: [oidc-test1]
+        templates: [minio-bucket]      # empty = any template
+```
+
+Every cluster an order names (rendered parameters, profile and template
+defaults included) must be allowed by a rule for the orderer, else
+`POST /api/v1/orders`, gRPC `CreateOrder` and the UI answer 403
+(`clusters=<refused>: <orderer> may not name cluster <name> on management
+cluster <mc>`, also in `fields.clusters`) and create no Order. Admins
+(`AUTH_ADMIN_ROLES`) may name any cluster. **Unset or without rules: only
+admins may name a cluster**; an order that names none is not affected.
+Listed in `GET /api/v1/management-clusters` (`targetClusters`). An Order
+created with kubectl is not checked (its author already writes to the
+service's namespace).
 
 ### Capabilities
 

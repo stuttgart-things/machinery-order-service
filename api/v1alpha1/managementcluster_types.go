@@ -212,6 +212,52 @@ type ApprovalRule struct {
 	SelfApproval bool `json:"selfApproval,omitempty"`
 }
 
+// TargetClusters says who may name which clusters in an order's cluster
+// parameters (#106): a parameter like xr-minio-bucket's `clusters` hands
+// keys (and, with write access, write access) to the clusters it names, so
+// naming a cluster is a right of its own, not of whoever may order the
+// template. Checked at intake on the rendered parameters (defaults and
+// profile values included). Admins (AUTH_ADMIN_ROLES) may name any
+// cluster. Unset: only admins may name a cluster at all.
+type TargetClusters struct {
+	// Parameters are the template parameters that name clusters, as a
+	// comma-separated string or a list. Empty = [clusters].
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	Parameters []string `json:"parameters,omitempty"`
+	// Rules: every cluster an order names must be allowed by one of them
+	// for the orderer. No rules: only admins may name clusters.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Rules []TargetClusterRule `json:"rules,omitempty"`
+}
+
+// TargetClusterRule lets some users and groups name some clusters.
+type TargetClusterRule struct {
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Users are orderers (user:default/<name>). A rule without users and
+	// groups matches nobody.
+	// +optional
+	Users []string `json:"users,omitempty"`
+	// Groups are the orderer's groups (group:default/<name>), from the
+	// token's roles.
+	// +optional
+	Groups []string `json:"groups,omitempty"`
+	// Clusters the rule allows: names or shell patterns (apps-*, * for
+	// any). A rule without clusters allows none.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	// +listType=set
+	Clusters []string `json:"clusters"`
+	// Templates the rule covers; empty = any.
+	// +optional
+	Templates []string `json:"templates,omitempty"`
+}
+
 // ManagementClusterSpec describes a cluster that applies orders: Flux pulls
 // its orders directory, Crossplane builds the XRs.
 type ManagementClusterSpec struct {
@@ -238,6 +284,10 @@ type ManagementClusterSpec struct {
 	// decides.
 	// +optional
 	Approval *Approval `json:"approval,omitempty"`
+	// TargetClusters says who may name which clusters in an order's
+	// cluster parameters (#106). Unset: only admins may name a cluster.
+	// +optional
+	TargetClusters *TargetClusters `json:"targetClusters,omitempty"`
 	// Cordoned refuses new orders.
 	// +optional
 	Cordoned bool `json:"cordoned,omitempty"`

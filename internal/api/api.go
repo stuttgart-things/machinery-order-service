@@ -57,6 +57,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
+	"github.com/stuttgart-things/machinery-order-service/internal/targetclusters"
 	"github.com/stuttgart-things/machinery-order-service/internal/version"
 )
 
@@ -690,6 +691,13 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 		why := fmt.Sprintf("%s takes only %s orders; the render has no XR: %v", mc.Name, strings.Join(mc.Spec.AllowedKinds, ", "), xrErr)
 		return http.StatusBadRequest, ErrorResponse{Error: why, Fields: map[string]string{"managementCluster": why}}
 	}
+	// Who may name which clusters (#106): a parameter like the bucket's
+	// clusters hands keys to every cluster it names.
+	if !s.IsAdmin(c) {
+		if why, param := targetclusters.Check(mc, requestedBy, requestedByGroups, req.Template, targetclusters.Params(rd)); why != "" {
+			return http.StatusForbidden, ErrorResponse{Error: why, Fields: map[string]string{param: why}}
+		}
+	}
 	if req.AutoMerge {
 		rule, why := automerge.Find(mc.Spec.AutoMerge, v1alpha1.ActionOrder, requestedBy, requestedByGroups, req.Template, automerge.Params(rd))
 		if rule == nil {
@@ -1165,6 +1173,9 @@ type ClusterInfo struct {
 	// Approval lists who may approve or reject orders through the API
 	// (docs/adr/0007-approval.md).
 	Approval *v1alpha1.Approval `json:"approval,omitempty"`
+	// TargetClusters lists who may name which clusters in an order's
+	// cluster parameters (#106); unset: only admins.
+	TargetClusters *v1alpha1.TargetClusters `json:"targetClusters,omitempty"`
 	// Ready is True, False or Unknown (no machinery, not checked yet, or
 	// the last check is stale). False refuses orders like cordoned (#31).
 	Ready        string `json:"ready"`
@@ -1204,7 +1215,7 @@ func (s *Server) Clusters(ctx context.Context, c *Caller) ([]ClusterInfo, error)
 		out = append(out, ClusterInfo{
 			Name: mc.Name, Lab: mc.Spec.Lab, Cordoned: mc.Spec.Cordoned,
 			Repository: mc.Spec.GitOps.Repository, OrdersPath: mc.Spec.GitOps.OrdersPath,
-			AutoMerge: mc.Spec.AutoMerge, Approval: mc.Spec.Approval,
+			AutoMerge: mc.Spec.AutoMerge, Approval: mc.Spec.Approval, TargetClusters: mc.Spec.TargetClusters,
 			Ready: string(ready), ReadyMessage: msg,
 			Conditions: mc.Status.Conditions, CheckedAt: mc.Status.CheckedAt,
 			AllowedKinds: mc.Spec.AllowedKinds,
