@@ -857,3 +857,91 @@ func TestWatchOwnerTakenAway(t *testing.T) {
 		t.Errorf("phase filter: %s %s", e.Type, name)
 	}
 }
+
+// TestTargetClustersIntake: who may name which clusters in an order's
+// cluster parameters (#106).
+func TestTargetClustersIntake(t *testing.T) {
+	s := newSetup(t, true)
+	ctx := context.Background()
+	admin := s.token(t, "pat", "platform-admin")
+	anna := s.token(t, "anna", "backstage-team-apps")
+	dave := s.token(t, "dave", "backstage-team-other")
+	orders := func() int {
+		var l v1alpha1.OrderList
+		if err := s.c.List(ctx, &l); err != nil {
+			t.Fatal(err)
+		}
+		return len(l.Items)
+	}
+	n := 0
+	order := func(token string, params map[string]any) (int, map[string]any) {
+		n++
+		p := map[string]any{"name": fmt.Sprintf("tc%d", n)}
+		for k, v := range params {
+			p[k] = v
+		}
+		rec, out := s.do(t, "POST", "/api/v1/orders", token, map[string]any{
+			"template": "native-vm-labda-vsphere", "managementCluster": "machinery", "parameters": p,
+		})
+		return rec.Code, out
+	}
+	refused := func(name string, code int, out map[string]any, want string) {
+		t.Helper()
+		f, _ := out["fields"].(map[string]any)
+		if code != http.StatusForbidden || !strings.Contains(fmt.Sprint(out["error"]), want) || f["clusters"] != out["error"] {
+			t.Errorf("%s: %d %v, want 403 with %q", name, code, out, want)
+		}
+	}
+
+	// No rules: only admins may name a cluster; no cluster is fine for all.
+	if code, out := order(dave, nil); code != http.StatusCreated {
+		t.Fatalf("no cluster: %d %v", code, out)
+	}
+	if code, out := order(dave, map[string]any{"clusters": ""}); code != http.StatusCreated {
+		t.Fatalf("empty clusters: %d %v", code, out)
+	}
+	before := orders()
+	code, out := order(dave, map[string]any{"clusters": "apps-dev"})
+	refused("no rules", code, out, "clusters=apps-dev: only admins may name clusters on management cluster machinery")
+	if got := orders(); got != before {
+		t.Errorf("a refused order was created: %d orders, want %d", got, before)
+	}
+	if code, out := order(admin, map[string]any{"clusters": "apps-dev,oidc-test1"}); code != http.StatusCreated {
+		t.Errorf("admin: %d %v", code, out)
+	}
+
+	mc := &v1alpha1.ManagementCluster{}
+	if err := s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.TargetClusters = &v1alpha1.TargetClusters{Rules: []v1alpha1.TargetClusterRule{
+		{Name: "apps", Groups: []string{"group:default/apps"}, Clusters: []string{"apps-*"}},
+	}}
+	if err := s.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := order(anna, map[string]any{"clusters": "apps-dev,apps-prod"}); code != http.StatusCreated {
+		t.Errorf("anna, own clusters: %d %v", code, out)
+	}
+	code, out = order(anna, map[string]any{"clusters": "apps-dev,oidc-test1"})
+	refused("anna, foreign cluster", code, out, "clusters=oidc-test1: user:default/anna may not name cluster oidc-test1")
+	code, out = order(dave, map[string]any{"clusters": "apps-dev"})
+	refused("dave", code, out, "user:default/dave may not name cluster apps-dev")
+
+	// A cluster that comes in as a default (profile or template) counts too.
+	s.renderer.Effective = map[string]any{"clusters": "oidc-test1"}
+	code, out = order(anna, nil)
+	refused("default cluster", code, out, "may not name cluster oidc-test1")
+	s.renderer.Effective = nil
+
+	// The rules are listed with the cluster.
+	_, out = s.do(t, "GET", "/api/v1/management-clusters", dave, nil)
+	for _, it := range out["items"].([]any) {
+		if c := it.(map[string]any); c["name"] == "machinery" {
+			rules, _ := c["targetClusters"].(map[string]any)["rules"].([]any)
+			if len(rules) != 1 || rules[0].(map[string]any)["name"] != "apps" {
+				t.Errorf("targetClusters %v", c["targetClusters"])
+			}
+		}
+	}
+}

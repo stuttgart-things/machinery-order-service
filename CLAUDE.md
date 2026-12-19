@@ -156,6 +156,12 @@ API (`apiRunnable`, every replica).
   (what the service sent) overlaid with `rendered.effectiveParameters`
   (claim-machinery-api v0.52.0+ answers the values it rendered with, profile
   and template defaults included; `render.Client.RenderEffective`).
+- `internal/targetclusters` - who may name which clusters in an order's
+  cluster parameters (#106; `clusters` of xr-minio-bucket): ManagementCluster
+  `spec.targetClusters` (`parameters`, default `[clusters]`; `rules` with
+  users/groups, `clusters` as path.Match patterns, templates). `Check` on
+  `Params` (rendered + effective parameters) in `api.Create` for non-admins
+  → 403 with `fields.<param>`; no rules = only admins may name a cluster.
 - `internal/ghauth` - GitHub App installation token or static token.
 
 ## Deployment and CI

@@ -470,6 +470,70 @@ spec:
                       template's default (the lab's).
                     type: string
                 type: object
+              targetClusters:
+                description: |-
+                  TargetClusters says who may name which clusters in an order's
+                  cluster parameters (#106). Unset: only admins may name a cluster.
+                properties:
+                  parameters:
+                    description: |-
+                      Parameters are the template parameters that name clusters, as a
+                      comma-separated string or a list. Empty = [clusters].
+                    items:
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                  rules:
+                    description: |-
+                      Rules: every cluster an order names must be allowed by one of them
+                      for the orderer. No rules: only admins may name clusters.
+                    items:
+                      description: TargetClusterRule lets some users and groups name
+                        some clusters.
+                      properties:
+                        clusters:
+                          description: |-
+                            Clusters the rule allows: names or shell patterns (apps-*, * for
+                            any). A rule without clusters allows none.
+                          items:
+                            type: string
+                          maxItems: 64
+                          minItems: 1
+                          type: array
+                          x-kubernetes-list-type: set
+                        groups:
+                          description: |-
+                            Groups are the orderer's groups (group:default/<name>), from the
+                            token's roles.
+                          items:
+                            type: string
+                          type: array
+                        name:
+                          minLength: 1
+                          type: string
+                        templates:
+                          description: Templates the rule covers; empty = any.
+                          items:
+                            type: string
+                          type: array
+                        users:
+                          description: |-
+                            Users are orderers (user:default/<name>). A rule without users and
+                            groups matches nobody.
+                          items:
+                            type: string
+                          type: array
+                      required:
+                      - clusters
+                      - name
+                      type: object
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                type: object
               usage:
                 description: |-
                   Usage is how to use what this cluster builds (#72), for whoever
