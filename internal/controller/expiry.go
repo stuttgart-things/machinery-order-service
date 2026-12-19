@@ -41,7 +41,9 @@ func cancelNote(o *v1alpha1.Order) string {
 // that was asked for already, by anyone, is left alone. It reports whether
 // it changed the order.
 func (r *OrderReconciler) expire(ctx context.Context, o *v1alpha1.Order) (bool, error) {
-	if !o.ExpiredAt(time.Now()) || o.Spec.Teardown != nil || !o.Status.Phase.Teardownable() {
+	// A running change is decided first (docs/adr/0009-change-an-order.md):
+	// the expiry teardown follows once the order is back.
+	if !o.ExpiredAt(time.Now()) || o.Spec.Teardown != nil || !o.Status.Phase.Teardownable() || o.ChangeRunning() {
 		return false, nil
 	}
 	now := metav1.Now()
@@ -65,7 +67,7 @@ func (r *OrderReconciler) expire(ctx context.Context, o *v1alpha1.Order) (bool, 
 // untilExpiry shortens res so the order is looked at again when it runs out.
 func untilExpiry(o *v1alpha1.Order, res ctrl.Result) ctrl.Result {
 	e := o.ExpiresAt()
-	if e == nil || o.Status.Phase.Terminal() || o.Spec.Teardown != nil {
+	if e == nil || o.Status.Phase.Terminal() || o.Spec.Teardown != nil || o.ChangeRunning() {
 		return res
 	}
 	d := time.Until(e.Time)
