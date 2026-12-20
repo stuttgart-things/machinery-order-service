@@ -198,6 +198,10 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
 {{end}}{{end}}
 <h2>Timeline</h2>
 <ol class="timeline">{{range timeline .}}<li class="{{.State}}"><strong>{{.Phase}}</strong>{{with .Time}}<small>{{.}}</small>{{end}}{{with .Message}}<small>{{.}}</small>{{end}}{{range .Notes}}<small class="note">{{.}}</small>{{end}}</li>{{end}}</ol>
+<details class="history"><summary>History (UTC, oldest first)</summary>
+<table><thead><tr><th>Time</th><th>Phase</th><th>Event</th><th>Message</th></tr></thead><tbody>
+{{range history .}}<tr><td>{{.Time}}</td><td>{{.Phase}}</td><td>{{.Event}}</td><td>{{.Message}}</td></tr>
+{{end}}</tbody></table></details>
 {{end}}
 {{if .CanCancel}}
 <h2>Cancel</h2>

@@ -3,6 +3,7 @@ package usage
 import (
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -215,5 +216,29 @@ func TestDataForEffectiveParameters(t *testing.T) {
 	o.Spec.Rendered.EffectiveParameters = nil
 	if p := DataFor(o, cluster(""))["params"].(map[string]any); p["provider_config"] != nil {
 		t.Errorf("without effective parameters: %v", p)
+	}
+}
+
+// TestReadySince (#117): notes within Ready and a return from a withdrawn
+// teardown keep the time the resource became Ready; a rebuild restarts it.
+func TestReadySince(t *testing.T) {
+	at := func(m int) metav1.Time { return metav1.NewTime(time.Date(2026, 12, 20, 19, m, 0, 0, time.UTC)) }
+	o := &v1alpha1.Order{}
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseBuilding, Time: at(10)},
+		{Phase: v1alpha1.PhaseReady, Time: at(27)},
+		{Phase: v1alpha1.PhaseReady, Time: at(30), Event: v1alpha1.EventExtended},
+		{Phase: v1alpha1.PhaseTeardownPROpen, Time: at(38)},
+		{Phase: v1alpha1.PhaseReady, Time: at(50), Event: v1alpha1.EventExpiryWithdrawn},
+		{Phase: v1alpha1.PhaseReady, Time: at(55), Event: v1alpha1.EventExtended},
+	}
+	if got := readySince(o); got != "2026-12-20T19:27:00Z" {
+		t.Errorf("after a withdrawn teardown: %s", got)
+	}
+	o.Status.History = append(o.Status.History,
+		v1alpha1.PhaseTransition{Phase: v1alpha1.PhaseChanging, Time: at(57)},
+		v1alpha1.PhaseTransition{Phase: v1alpha1.PhaseReady, Time: at(59)})
+	if got := readySince(o); got != "2026-12-20T19:59:00Z" {
+		t.Errorf("after a change: %s", got)
 	}
 }
