@@ -50,6 +50,10 @@ type InboxMessage struct {
 	Time        time.Time `json:"time"`
 	// Read is the caller's own read mark.
 	Read bool `json:"read"`
+	// Done: the message asked for something that no longer waits (a
+	// "waiting for approval" whose order was decided, cancelled or moved
+	// on, #113). It is not unread for anyone.
+	Done bool `json:"done,omitempty"`
 }
 
 // reader is who marks a message read.
@@ -114,7 +118,7 @@ func (s *Server) Messages(ctx context.Context, c *Caller, view string, unreadOnl
 			continue
 		}
 		v := s.inboxMessage(c, m)
-		if unreadOnly && v.Read {
+		if unreadOnly && (v.Read || v.Done) {
 			continue
 		}
 		out = append(out, v)
@@ -183,6 +187,7 @@ func (s *Server) inboxMessage(c *Caller, m *v1alpha1.Message) InboxMessage {
 		ID: m.Name, OrderID: m.Spec.OrderID, Recipient: m.Spec.Recipient, RequestedBy: m.Spec.RequestedBy,
 		Phase: string(m.Spec.Phase), Title: m.Spec.Title, Text: m.Spec.Text, Severity: m.Spec.Severity,
 		URL: m.Spec.URL, Time: m.Spec.Time.Time, Read: slices.Contains(m.Status.ReadBy, c.reader()),
+		Done: m.Status.DoneAt != nil,
 	}
 }
 

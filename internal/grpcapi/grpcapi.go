@@ -363,7 +363,7 @@ func (s *Server) MarkMessageRead(ctx context.Context, req *orderv1.MarkMessageRe
 func toMessage(m api.InboxMessage) *orderv1.Message {
 	return &orderv1.Message{
 		Id: m.ID, OrderId: m.OrderID, Recipient: m.Recipient, RequestedBy: m.RequestedBy, Phase: m.Phase,
-		Title: m.Title, Text: m.Text, Severity: m.Severity, Url: m.URL, Time: timestamppb.New(m.Time), Read: m.Read,
+		Title: m.Title, Text: m.Text, Severity: m.Severity, Url: m.URL, Time: timestamppb.New(m.Time), Read: m.Read, Done: m.Done,
 	}
 }
 

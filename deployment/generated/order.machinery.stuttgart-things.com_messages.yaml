@@ -61,6 +61,11 @@ spec:
               pitches to homerun2 (#72). The controller writes it once; only the read
               marks in the status change.
             properties:
+              event:
+                description: |-
+                  Event is the timeline entry's event (AwaitingApproval, Approved,
+                  ...), empty for a phase change.
+                type: string
               orderId:
                 description: |-
                   OrderID is the order the message is about; the Message is owned by
@@ -119,6 +124,14 @@ spec:
           status:
             description: MessageStatus holds the read marks.
             properties:
+              doneAt:
+                description: |-
+                  DoneAt is set by the controller when the message asks for something
+                  that no longer waits: "waiting for approval" once the order is
+                  approved, rejected, cancelled or moved on (#113). A done message
+                  counts as read for everyone.
+                format: date-time
+                type: string
               readBy:
                 description: |-
                   ReadBy are the users (user:default/<name>) who marked the message
