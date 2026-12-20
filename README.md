@@ -626,8 +626,9 @@ else it gets the default. `warnBefore` before the expiry it is warned (inbox,
 homerun/Teams). Whoever may see it extends it (`POST /api/v1/orders/{id}/extend`,
 the UI, `claims orders extend`), up to the max. When it runs out the service
 cancels it before the merge, or opens the delete-claim pull request after it,
-which **waits for a human** (or an approver, [Approval](#approval)) unless the
-order's own auto-merge rule allows teardowns. Every 24h, at most three times,
+which **always waits for a human** (or an approver, [Approval](#approval)),
+also when the order's auto-merge rule allows teardowns. Only an auto-merge
+rule's `maxLifetime` (above) still tears down without one. Every 24h, at most three times,
 a reminder says that the teardown is still open. Extending the order then
 closes that pull request again.
 

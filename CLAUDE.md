@@ -162,7 +162,7 @@ API (`apiRunnable`, every replica).
   `Order.ExpiresAt` = earlier of lifetime and `autoMerge.expiresAt`
   (`status.expiresAt`). `internal/api/extend.go` (`POST .../extend`, gRPC
   `ExtendOrder`, UI). Controller `expiry.go`: `expiryArmed`, `expire`
-  (teardown as `service:…`, auto-merged only under the order's own rule),
+  (teardown as `service:…`, never auto-merged; only an auto-merge rule's maxLifetime is),
   `lifetimeNotes` (events `Extended`, `ExpiryWarning`), `withdrawExpiry`
   (an extension closes the service's open expiry teardown, `ExpiryWithdrawn`),
   `remindExpiry` (`ExpiryReminder`, 24h, at most 3).

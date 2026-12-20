@@ -79,10 +79,12 @@ func expiryArmed(o *v1alpha1.Order) bool {
 }
 
 // expire asks for the teardown of a merged order whose lifetime ran out
-// (spec.lifetime.expiresAt or spec.autoMerge.expiresAt), as the service,
-// with auto-merge under the order's auto-merge rule while it still allows
-// teardowns; else a human (or an approver) decides. It reports whether it
-// changed the order.
+// (spec.lifetime.expiresAt or spec.autoMerge.expiresAt), as the service.
+// A lifetime teardown is never auto-merged: a human (or an approver,
+// ADR 0007) decides it, whatever the order's auto-merge rule allows. Only
+// the maxLifetime of an auto-merge rule (ADR 0002, persona test VMs) is
+// still merged under that rule while it allows teardowns. It reports
+// whether it changed the order.
 func (r *OrderReconciler) expire(ctx context.Context, o *v1alpha1.Order) (bool, error) {
 	if !o.ExpiredAt(time.Now()) || !expiryArmed(o) || !o.Status.Phase.Teardownable() {
 		return false, nil
@@ -93,7 +95,7 @@ func (r *OrderReconciler) expire(ctx context.Context, o *v1alpha1.Order) (bool, 
 		attempt = o.Spec.Teardown.Attempt + 1
 	}
 	t := &v1alpha1.TeardownRequest{Attempt: attempt, RequestedBy: ServiceRequester, RequestedAt: &now, Reason: expiredNote(o)}
-	if am := o.Spec.AutoMerge; am != nil {
+	if am := o.Spec.AutoMerge; am != nil && !o.ExpiresByLifetime() {
 		mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster)
 		if err != nil {
 			return false, err

@@ -54,7 +54,7 @@ The same path as #27, for `spec.lifetime.expiresAt` and `spec.autoMerge.expiresA
 
 - Before the merge the order is cancelled (`expired: …`).
 - After the merge the service asks for the teardown itself (`requestedBy: service:machinery-order-service`, reason `expired: the order's lifetime ran out at …`).
-- It merges that teardown only when the order's own auto-merge rule allows teardowns (ADR 0002). An order that did not ask for auto-merge never gets its expiry teardown merged by the service: the delete-claim pull request waits for a human, or for an approver where approval rules cover teardowns (ADR 0007). That is the safe default for real VMs.
+- It never merges that teardown itself, whatever the order's auto-merge rule allows: the delete-claim pull request waits for a human, or for an approver where approval rules cover teardowns (ADR 0007; in LabUL the platform team). Nothing is deleted only because a lifetime ran out (pat, 2026-12-20). Only the `maxLifetime` of an auto-merge rule (below) keeps its auto-merged teardown.
 - While that pull request is open, a reminder (event `ExpiryReminder`) is added every 24h, at most three times per teardown.
 - Extending the order while its expiry teardown is open closes that pull request with a comment; the order goes back to the phase it was in (event `ExpiryWithdrawn`, not announced: the extension was). A pending expiry teardown that was not opened yet is dropped.
 - A teardown that was withdrawn or failed no longer stops a later expiry when it was asked for before the current expiry (an extension came since, or the orderer changed their mind early). One asked for at or after it does: a human closed the expiry teardown on purpose and keeps the order, as in #27.
@@ -67,5 +67,5 @@ The same path as #27, for `spec.lifetime.expiresAt` and `spec.autoMerge.expiresA
 
 - A cluster without `spec.lifetime` behaves as before.
 - Teams decide per cluster, template and group how long orders live by default; orderers can ask for less, or more up to the max, and extend.
-- Real VMs are never deleted without a human's merge or an approval, unless their order asked for auto-merge under a rule that allows teardowns.
+- A lifetime never deletes anything on its own: every lifetime teardown needs a human's merge or an approval. Only an auto-merge rule's `maxLifetime` (persona test VMs) still tears down without one.
 - Out of scope: lifetimes per template in claim-machinery-api (the ClaimTemplate), quotas, and shortening a lifetime (tear the order down instead).

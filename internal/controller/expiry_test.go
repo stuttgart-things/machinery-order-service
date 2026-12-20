@@ -99,4 +99,35 @@ func TestExpiry(t *testing.T) {
 	if p := pullOn(e, "vm-early"); p.State != "closed" || p.Merged {
 		t.Errorf("order PR %+v", p)
 	}
+
+	// Its lifetime runs out before the rule's maxLifetime: the teardown
+	// waits for a human although the rule allows teardowns (#30, pat).
+	const life = "ord-0000000000e3"
+	now := time.Now()
+	ruleExp, limit := metav1.NewTime(now.Add(time.Hour)), metav1.NewTime(now.Add(time.Hour))
+	lo := &v1alpha1.Order{
+		ObjectMeta: metav1.ObjectMeta{Name: life, Namespace: "default"},
+		Spec: v1alpha1.OrderSpec{
+			Template:    "native-vm-labda-vsphere",
+			Parameters:  &runtime.RawExtension{Raw: []byte(`{"name":"life","size":"small"}`)},
+			Placement:   v1alpha1.Placement{ManagementCluster: "machinery"},
+			RequestedBy: "user:default/persona-developer",
+			AutoMerge:   &v1alpha1.OrderAutoMerge{Rule: "ttl", ExpiresAt: &ruleExp},
+			Lifetime: &v1alpha1.OrderLifetime{
+				Requested: metav1.Duration{Duration: 8 * time.Second}, Source: "orderer",
+				ExpiresAt: metav1.NewTime(now.Add(8 * time.Second)), Limit: &limit,
+			},
+		},
+	}
+	if err := e.c.Create(ctx, lo); err != nil {
+		t.Fatal(err)
+	}
+	o = e.wait(t, life, "PROpen", phase(v1alpha1.PhasePROpen))
+	e.git.Merge(o.Status.Delivery.PullRequest.Number)
+	e.machinery.Set("NativeVsphereVM", "default", "life-vm", machinery.Resource{Ready: true, Address: "10.0.0.8"})
+	o = e.wait(t, life, "TeardownPROpen", phase(v1alpha1.PhaseTeardownPROpen))
+	if td := o.Spec.Teardown; td == nil || td.RequestedBy != controller.ServiceRequester || td.AutoMerge != nil ||
+		!strings.HasPrefix(td.Reason, "expired: the order's lifetime ran out") {
+		t.Fatalf("lifetime teardown %+v", td)
+	}
 }
