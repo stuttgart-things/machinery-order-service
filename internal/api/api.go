@@ -359,7 +359,7 @@ func (s *Server) Teardown(ctx context.Context, c *Caller, id string, req Teardow
 		}
 		if by == "" || by != o.Spec.RequestedBy {
 			return http.StatusForbidden, ErrorResponse{Error: fmt.Sprintf(
-				"auto-merge of a teardown is only for the orderer (%s); tear down without autoMerge and a human merges", orNobody(o.Spec.RequestedBy))}
+				"auto-merge of a teardown is only for the orderer (%s); tear down without autoMerge: an approver or a human merges", orNobody(o.Spec.RequestedBy))}
 		}
 		var groups []string
 		if c.ID != nil && s.Auth != nil {
@@ -368,7 +368,7 @@ func (s *Server) Teardown(ctx context.Context, c *Caller, id string, req Teardow
 		rule, why := automerge.Find(mc.Spec.AutoMerge, v1alpha1.ActionTeardown, by, groups, o.Spec.Template, automerge.Params(o.EffectiveRendered()))
 		if rule == nil {
 			return http.StatusForbidden, ErrorResponse{Error: fmt.Sprintf(
-				"auto-merge of a teardown not allowed on %s: %s. Tear down without autoMerge and a human merges (rules: GET /api/v1/management-clusters)", mc.Name, why)}
+				"auto-merge of a teardown not allowed on %s: %s. Tear down without autoMerge: an approver or a human merges (rules: GET /api/v1/management-clusters)", mc.Name, why)}
 		}
 		t.AutoMerge = &v1alpha1.OrderAutoMerge{Rule: rule.Name}
 	}
@@ -702,7 +702,7 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 		rule, why := automerge.Find(mc.Spec.AutoMerge, v1alpha1.ActionOrder, requestedBy, requestedByGroups, req.Template, automerge.Params(rd))
 		if rule == nil {
 			return http.StatusForbidden, ErrorResponse{Error: fmt.Sprintf(
-				"auto-merge not allowed on %s: %s. Order without autoMerge and a human merges (rules: GET /api/v1/management-clusters)", mc.Name, why)}
+				"auto-merge not allowed on %s: %s. Order without autoMerge: an approver or a human merges (rules: GET /api/v1/management-clusters)", mc.Name, why)}
 		}
 		o.Spec.AutoMerge = &v1alpha1.OrderAutoMerge{Rule: rule.Name}
 		if ml := rule.MaxLifetime; ml != nil && ml.Duration > 0 {
