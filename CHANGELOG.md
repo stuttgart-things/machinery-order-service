@@ -1,3 +1,10 @@
+## [0.39.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.39.0...v0.39.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **lifetime:** acceptance findings from LabUL ([#117](https://github.com/stuttgart-things/machinery-order-service/issues/117)) ([#118](https://github.com/stuttgart-things/machinery-order-service/issues/118)) ([8787fab](https://github.com/stuttgart-things/machinery-order-service/commit/8787fab5a10e09fead08546510f45279403ca923))
+
 # [0.39.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.38.0...v0.39.0) (2026-12-20)
 
 
