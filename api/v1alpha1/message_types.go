@@ -18,7 +18,11 @@ type MessageSpec struct {
 	// +optional
 	RequestedBy string `json:"requestedBy,omitempty"`
 	// Phase is the order phase the message is about.
-	Phase Phase  `json:"phase"`
+	Phase Phase `json:"phase"`
+	// Event is the timeline entry's event (AwaitingApproval, Approved,
+	// ...), empty for a phase change.
+	// +optional
+	Event string `json:"event,omitempty"`
 	Title string `json:"title"`
 	// Text is Markdown.
 	// +kubebuilder:validation:MaxLength=20000
@@ -34,6 +38,12 @@ type MessageSpec struct {
 
 // MessageStatus holds the read marks.
 type MessageStatus struct {
+	// DoneAt is set by the controller when the message asks for something
+	// that no longer waits: "waiting for approval" once the order is
+	// approved, rejected, cancelled or moved on (#113). A done message
+	// counts as read for everyone.
+	// +optional
+	DoneAt *metav1.Time `json:"doneAt,omitempty"`
 	// ReadBy are the users (user:default/<name>) who marked the message
 	// read; a group message is read per member.
 	// +optional

@@ -8,6 +8,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
@@ -33,13 +34,16 @@ func readyOrder(t *testing.T, e *env, id, name string) {
 
 func requestTeardown(t *testing.T, e *env, id string, attempt int, am *v1alpha1.OrderAutoMerge) {
 	t.Helper()
-	o := &v1alpha1.Order{}
-	if err := e.c.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: id}, o); err != nil {
-		t.Fatal(err)
-	}
-	now := metav1.Now()
-	o.Spec.Teardown = &v1alpha1.TeardownRequest{Attempt: attempt, RequestedBy: "user:default/persona-developer", RequestedAt: &now, Reason: "test done", AutoMerge: am}
-	if err := e.c.Update(context.Background(), o); err != nil {
+	// the controller writes the order too: retry on a conflict
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		o := &v1alpha1.Order{}
+		if err := e.c.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: id}, o); err != nil {
+			return err
+		}
+		now := metav1.Now()
+		o.Spec.Teardown = &v1alpha1.TeardownRequest{Attempt: attempt, RequestedBy: "user:default/persona-developer", RequestedAt: &now, Reason: "test done", AutoMerge: am}
+		return e.c.Update(context.Background(), o)
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

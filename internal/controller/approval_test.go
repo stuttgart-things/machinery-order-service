@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -331,5 +332,86 @@ func TestTeardownApproval(t *testing.T) {
 	})
 	if c := meta.FindStatusCondition(o.Status.Conditions, controller.ConditionTeardownApproval); c != nil {
 		t.Errorf("attempt 2 carries the old decision's condition: %+v", c)
+	}
+}
+
+// waitDone waits for the order's message of event to be marked done (#113).
+func waitDone(t *testing.T, e *env, order, event string) *v1alpha1.Message {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var list v1alpha1.MessageList
+		if err := e.c.List(context.Background(), &list, client.InNamespace("default"), client.MatchingLabels{v1alpha1.OrderIDKey: order}); err == nil {
+			for i := range list.Items {
+				if m := &list.Items[i]; m.Spec.Event == event && m.Status.DoneAt != nil {
+					return m
+				}
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%s: no done %s message", order, event)
+	return nil
+}
+
+// TestApprovalMessagesSettled: a cancelled order tells the orderer, and its
+// "waiting for approval" message is done once nothing waits, as after a
+// decision (#113). One that still waits stays open.
+func TestApprovalMessagesSettled(t *testing.T) {
+	e := start(t)
+	e.cluster(t, false)
+	ctx := context.Background()
+	mc := &v1alpha1.ManagementCluster{}
+	if err := e.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.Approval = &v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{{Name: "platform", Groups: []string{"group:default/platform"}}}}
+	if err := e.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+
+	// still waiting: the message is open
+	e.order(t, "ord-00000000st01", `{"name":"st-wait"}`)
+	e.wait(t, "ord-00000000st01", "PROpen", phase(v1alpha1.PhasePROpen))
+	if m := waitMessage(t, e, "ord-00000000st01", v1alpha1.PhasePROpen); m.Spec.Event != v1alpha1.EventAwaitingApproval || m.Status.DoneAt != nil {
+		t.Errorf("waiting message %+v", m)
+	}
+
+	// cancelled: a Cancelled message, the wait is done
+	e.order(t, "ord-00000000st02", `{"name":"st-cancel"}`)
+	e.wait(t, "ord-00000000st02", "PROpen", phase(v1alpha1.PhasePROpen))
+	waitMessage(t, e, "ord-00000000st02", v1alpha1.PhasePROpen)
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		o := &v1alpha1.Order{}
+		if err := e.c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "ord-00000000st02"}, o); err != nil {
+			return err
+		}
+		o.Spec.Cancel = true
+		return e.c.Update(ctx, o)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "ord-00000000st02", "Cancelled", phase(v1alpha1.PhaseCancelled))
+	c := waitMessage(t, e, "ord-00000000st02", v1alpha1.PhaseCancelled)
+	if c.Spec.Title != "Order ord-00000000st02 cancelled" || c.Spec.Text != "NativeVsphereVM st-cancel-vm (order ord-00000000st02): cancelled: pull request closed. Nothing was built." {
+		t.Errorf("cancelled message %+v", c.Spec)
+	}
+	waitDone(t, e, "ord-00000000st02", v1alpha1.EventAwaitingApproval)
+
+	// rejected and approved: the wait is done too
+	e.order(t, "ord-00000000st03", `{"name":"st-reject"}`)
+	e.wait(t, "ord-00000000st03", "PROpen", phase(v1alpha1.PhasePROpen))
+	e.decide(t, "ord-00000000st03", v1alpha1.DecisionRejected, "user:default/pe", "platform", "no")
+	e.wait(t, "ord-00000000st03", "Cancelled", phase(v1alpha1.PhaseCancelled))
+	waitDone(t, e, "ord-00000000st03", v1alpha1.EventAwaitingApproval)
+
+	e.order(t, "ord-00000000st04", `{"name":"st-approve"}`)
+	e.wait(t, "ord-00000000st04", "PROpen", phase(v1alpha1.PhasePROpen))
+	e.decide(t, "ord-00000000st04", v1alpha1.DecisionApproved, "user:default/pe", "platform", "")
+	waitDone(t, e, "ord-00000000st04", v1alpha1.EventAwaitingApproval)
+
+	// the one still waiting was left alone
+	if m := waitMessage(t, e, "ord-00000000st01", v1alpha1.PhasePROpen); m.Status.DoneAt != nil {
+		t.Errorf("a waiting order's message is done: %+v", m.Status)
 	}
 }
