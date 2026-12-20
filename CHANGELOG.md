@@ -1,3 +1,10 @@
+# [0.38.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.37.1...v0.38.0) (2026-12-20)
+
+
+### Features
+
+* **lifetime:** order lifetime with policy, warning, extend and reminder ([#30](https://github.com/stuttgart-things/machinery-order-service/issues/30)) ([#110](https://github.com/stuttgart-things/machinery-order-service/issues/110)) ([0a1cc34](https://github.com/stuttgart-things/machinery-order-service/commit/0a1cc34dec9a9030f76645f78e90bc136ae7553a))
+
 ## [0.37.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.37.0...v0.37.1) (2026-12-20)
 
 
