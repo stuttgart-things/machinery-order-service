@@ -126,14 +126,19 @@ API (`apiRunnable`, every replica).
   caller may see, filter/sort by group via `api.Groups`), clusterbook style (`pageHead`, `--hr-*`,
   relative URLs against `<base href>`), htmx vendored in `static/`.
 - `internal/notify` - homerun2 order messages (#72): `Messages` (timeline
-  entries from an index on, only PROpen/Ready/Failed/TeardownPROpen/Deleted;
+  entries from an index on, only PROpen/Ready/Failed/Cancelled/TeardownPROpen/Deleted
+  and the approval events; a rejection is the event, not Cancelled, #113;
   recovered orders skip PROpen/Ready), `Recipient` (owner, else orderer),
   `HTTP` sender. The controller (`notify.go`) sends after the status update,
   to the cluster's `spec.notifications.homerun`, else `HOMERUN_URL`.
 - Inbox (#73): `api/v1alpha1` `Message` (namespaced, owned by its Order,
   named `<order>-<history index>`, `status.readBy` per user), written by the
   controller's `notify` (`store`) for every `notify.Messages` entry, also
-  when homerun2 is off or the cluster `disabled`. `internal/api/messages.go`
+  when homerun2 is off or the cluster `disabled`. `spec.event` is the
+  entry's event; `settleMessages` sets `status.doneAt` on a "waiting for
+  approval" message once the order no longer waits (decided, cancelled,
+  merged, failed; #113); a done message is unread for nobody (`done` in
+  REST/gRPC, "done" in the UI). `internal/api/messages.go`
   (`Messages` views mine/group/all, `MarkRead`, `Unread`), REST
   `/api/v1/messages`, gRPC `ListMessages`/`MarkMessageRead`, UI
   `internal/web/inbox.go` (`ui/inbox`).

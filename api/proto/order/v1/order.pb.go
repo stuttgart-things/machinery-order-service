@@ -2467,7 +2467,11 @@ type Message struct {
 	Url      string                 `protobuf:"bytes,9,opt,name=url,proto3" json:"url,omitempty"`
 	Time     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=time,proto3" json:"time,omitempty"`
 	// read is the caller's own read mark.
-	Read          bool `protobuf:"varint,11,opt,name=read,proto3" json:"read,omitempty"`
+	Read bool `protobuf:"varint,11,opt,name=read,proto3" json:"read,omitempty"`
+	// done: the message asked for something that no longer waits (a
+	// "waiting for approval" whose order was decided, cancelled or moved on,
+	// #113); it is not unread for anyone.
+	Done          bool `protobuf:"varint,12,opt,name=done,proto3" json:"done,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2575,6 +2579,13 @@ func (x *Message) GetTime() *timestamppb.Timestamp {
 func (x *Message) GetRead() bool {
 	if x != nil {
 		return x.Read
+	}
+	return false
+}
+
+func (x *Message) GetDone() bool {
+	if x != nil {
+		return x.Done
 	}
 	return false
 }
@@ -3520,7 +3531,7 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"\x14ListMessagesResponse\x12-\n" +
 	"\bmessages\x18\x01 \x03(\v2\x11.order.v1.MessageR\bmessages\"(\n" +
 	"\x16MarkMessageReadRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xa7\x02\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xbb\x02\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\border_id\x18\x02 \x01(\tR\aorderId\x12\x1c\n" +
@@ -3533,7 +3544,8 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"\x03url\x18\t \x01(\tR\x03url\x12.\n" +
 	"\x04time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x12\n" +
-	"\x04read\x18\v \x01(\bR\x04read\"\x99\x01\n" +
+	"\x04read\x18\v \x01(\bR\x04read\x12\x12\n" +
+	"\x04done\x18\f \x01(\bR\x04done\"\x99\x01\n" +
 	"\x05Usage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12;\n" +
 	"\vrendered_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +

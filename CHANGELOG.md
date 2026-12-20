@@ -1,3 +1,17 @@
+## [0.37.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.37.0...v0.37.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **api:** auto-merge refusals name the approver path ([#101](https://github.com/stuttgart-things/machinery-order-service/issues/101)) ([#115](https://github.com/stuttgart-things/machinery-order-service/issues/115)) ([7cb12b8](https://github.com/stuttgart-things/machinery-order-service/commit/7cb12b830c39e0226e4b03d25a3457f0234bb785)), closes [#103](https://github.com/stuttgart-things/machinery-order-service/issues/103)
+
+# [0.37.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.36.0...v0.37.0) (2026-12-20)
+
+
+### Features
+
+* **notify:** Cancelled message, approval waits settle ([#113](https://github.com/stuttgart-things/machinery-order-service/issues/113)) ([#114](https://github.com/stuttgart-things/machinery-order-service/issues/114)) ([e149e2f](https://github.com/stuttgart-things/machinery-order-service/commit/e149e2f42c6f3e917bf66590acb524796192d78f))
+
 # [0.36.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.35.0...v0.36.0) (2026-12-19)
 
 

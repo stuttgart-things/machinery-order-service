@@ -369,7 +369,8 @@ func (u *UI) reject(w http.ResponseWriter, r *http.Request) {
 }
 
 // teardown asks for a teardown from the UI. The UI never asks for
-// auto-merge: a human merges (docs/adr/0003-teardown.md).
+// auto-merge: an approver (docs/adr/0007-approval.md) or a human merges
+// (docs/adr/0003-teardown.md).
 func (u *UI) teardown(w http.ResponseWriter, r *http.Request) {
 	c, ok := u.authorize(w, r)
 	if !ok {

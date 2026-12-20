@@ -241,3 +241,27 @@ func TestMessagesLifetime(t *testing.T) {
 		t.Errorf("extended: %+v", got[3])
 	}
 }
+
+// A cancel or a pull request closed without a merge tells the orderer
+// (#113); a rejection stays its own event.
+func TestMessagesCancelled(t *testing.T) {
+	o := order()
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhasePROpen, Time: metav1.Now(), Message: "pull request; awaiting approval", Event: v1alpha1.EventAwaitingApproval},
+		{Phase: v1alpha1.PhaseCancelled, Time: metav1.Now(), Message: "cancelled by user:default/martin: pull request closed"},
+	}
+	got := Messages(o, 1, "https://orders.example")
+	if len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	m := got[0]
+	if m.Phase != v1alpha1.PhaseCancelled || m.Event != "" || m.Severity != "info" || m.Title != "Order ord-1 cancelled" ||
+		m.URL != "https://github.com/o/r/pull/7" || m.AssigneeName != "user:default/martin" ||
+		m.Message != "ManagedNamespace mos-martin (order ord-1): cancelled by user:default/martin: pull request closed. Nothing was built." ||
+		m.Tags != "order,cancelled,machinery-hv,ManagedNamespace" {
+		t.Errorf("%+v", m)
+	}
+	if got := Messages(o, 0, ""); got[0].Event != v1alpha1.EventAwaitingApproval {
+		t.Errorf("event not carried: %+v", got[0])
+	}
+}

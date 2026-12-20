@@ -99,3 +99,32 @@ func TestInboxViewsAndReadMarks(t *testing.T) {
 }
 
 func keyOf(name string) client.ObjectKey { return client.ObjectKey{Namespace: "orders", Name: name} }
+
+// #113: a done message ("waiting for approval" of an order that no longer
+// waits) is listed with done, and is unread for nobody.
+func TestInboxDoneIsNotUnread(t *testing.T) {
+	s := newSetup(t, true)
+	now := time.Now()
+	message(t, s, "w1", "group:default/ai-personas", "user:default/alice", now.Add(-time.Minute))
+	message(t, s, "w2", "group:default/ai-personas", "user:default/alice", now)
+	ctx := context.Background()
+	m := &v1alpha1.Message{}
+	if err := s.c.Get(ctx, keyOf("w1"), m); err != nil {
+		t.Fatal(err)
+	}
+	at := metav1.Now()
+	m.Status.DoneAt = &at
+	if err := s.c.Status().Update(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	alice := s.token(t, "alice", "backstage-team-ai-personas")
+	_, out := s.do(t, "GET", "/api/v1/messages", alice, nil)
+	items, _ := out["items"].([]any)
+	if len(items) != 2 || items[1].(map[string]any)["done"] != true || items[1].(map[string]any)["read"] != false ||
+		items[0].(map[string]any)["done"] != nil {
+		t.Fatalf("items %v", items)
+	}
+	if _, out := s.do(t, "GET", "/api/v1/messages?unread=true", alice, nil); len(ids(out)) != 1 || ids(out)[0] != "w2" {
+		t.Fatalf("unread %v", ids(out))
+	}
+}
