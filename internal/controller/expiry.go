@@ -154,6 +154,7 @@ func (r *OrderReconciler) lifetimeNotes(ctx context.Context, o *v1alpha1.Order) 
 		return 0
 	}
 	st := lifetimeStatus(o)
+	extended := st.Extensions < len(lt.Extensions)
 	for ; st.Extensions < len(lt.Extensions); st.Extensions++ {
 		x := lt.Extensions[st.Extensions]
 		by := x.By
@@ -166,11 +167,18 @@ func (r *OrderReconciler) lifetimeNotes(ctx context.Context, o *v1alpha1.Order) 
 	if mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster); err == nil {
 		wb = lifetime.WarnBefore(mc.Spec.Lifetime)
 	}
+	now := time.Now()
+	if extended && o.ExpiresByLifetime() && !now.Before(o.ExpiresAt().Add(-wb)) {
+		// Extended, but the new expiry is still within warnBefore: the
+		// "extended" message already names it, a second "expires soon"
+		// would only repeat it (#117). A later expiry, outside the
+		// window, is warned about again when it comes close.
+		st.WarnedFor = o.ExpiresAt().DeepCopy()
+	}
 	w := warnAt(o, wb)
 	if w == nil {
 		return 0
 	}
-	now := time.Now()
 	if now.Before(*w) {
 		return w.Sub(now)
 	}

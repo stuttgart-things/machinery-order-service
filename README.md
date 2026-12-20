@@ -630,7 +630,13 @@ which **always waits for a human** (or an approver, [Approval](#approval)),
 also when the order's auto-merge rule allows teardowns. Only an auto-merge
 rule's `maxLifetime` (above) still tears down without one. Every 24h, at most three times,
 a reminder says that the teardown is still open. Extending the order then
-closes that pull request again.
+closes that pull request again. Extending within `warnBefore` sends no second
+"expires soon": the "extended" message names the new expiry.
+
+The lifetime counts from the intake, not from Ready: approval and build
+use up part of it. That does not matter for days (the usual 7d), but a
+lifetime of minutes can run out while the order is still being built;
+ask for enough, or extend.
 
 ## Approval
 

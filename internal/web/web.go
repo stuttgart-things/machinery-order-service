@@ -491,7 +491,11 @@ func timeline(o *v1alpha1.Order) []step {
 	for i, h := range o.Status.History {
 		// SetPhase never records the same phase twice in a row: an entry
 		// repeating the previous phase is a note within it.
-		if i > 0 && h.Phase == o.Status.History[i-1].Phase {
+		// A phase entered again later (Ready after a withdrawn or rejected
+		// teardown) keeps the time it was first reached; the return is a
+		// note, and the history list below shows the order of it all (#117).
+		_, again := seen[h.Phase]
+		if (i > 0 && h.Phase == o.Status.History[i-1].Phase) || again {
 			notes[h.Phase] = append(notes[h.Phase], h.Time.UTC().Format(time.DateTime)+" "+h.Message)
 			continue
 		}
@@ -509,7 +513,9 @@ func timeline(o *v1alpha1.Order) []step {
 	if o.Status.Phase == v1alpha1.PhaseChangePROpen || o.Status.Phase == v1alpha1.PhaseChanging {
 		phases = append(slices.Clone(phases), changePath...)
 	}
-	if o.Spec.Teardown != nil {
+	// Only a running or completed teardown extends the path: one that was
+	// withdrawn or rejected is over, the order is back where it was (#117).
+	if o.Spec.Teardown != nil && (o.TeardownRunning() || o.TornDown() || o.Status.Phase == v1alpha1.PhaseDeleted) {
 		phases = append(slices.Clone(phases), teardownPath...)
 	}
 	cur := slices.Index(phases, o.Status.Phase) // -1 when the order ended off the path
@@ -529,6 +535,22 @@ func timeline(o *v1alpha1.Order) []step {
 	if o.Status.Phase.Terminal() || (o.Status.Phase == v1alpha1.PhaseDeleted && o.Spec.Teardown == nil) {
 		h := seen[o.Status.Phase]
 		out = append(out, step{Phase: o.Status.Phase, State: "current", Time: h.Time.UTC().Format(time.DateTime), Message: h.Message, Notes: notes[o.Status.Phase]})
+	}
+	return out
+}
+
+// entry is one line of the order's history, oldest first.
+type entry struct {
+	Time, Phase, Event, Message string
+}
+
+// history is every history entry in the order it happened (#117): the
+// timeline above shows the path, this shows what happened when, returns to
+// an earlier phase included.
+func history(o *v1alpha1.Order) []entry {
+	out := make([]entry, 0, len(o.Status.History))
+	for _, h := range o.Status.History {
+		out = append(out, entry{Time: h.Time.UTC().Format(time.DateTime), Phase: string(h.Phase), Event: h.Event, Message: h.Message})
 	}
 	return out
 }
@@ -573,6 +595,7 @@ var funcs = template.FuncMap{
 	"phaseClass": phaseClass,
 	"sevClass":   sevClass,
 	"timeline":   timeline,
+	"history":    history,
 	"ago":        ago,
 	"infoKeys":   infoKeys,
 	"markdown":   markdown,

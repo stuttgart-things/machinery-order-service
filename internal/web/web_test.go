@@ -691,3 +691,32 @@ func TestExtendButton(t *testing.T) {
 		t.Errorf("body after the extension:\n%s", rec.Body)
 	}
 }
+
+// TestTimelineWithdrawnTeardown (#117): Ready, an expiry teardown, then
+// back to Ready after an extension. The first Ready keeps its time, the
+// withdrawn teardown adds no TeardownPROpen step, and the history lists
+// every entry in the order it happened.
+func TestTimelineWithdrawnTeardown(t *testing.T) {
+	at := func(m int) metav1.Time { return metav1.NewTime(time.Date(2026, 12, 20, 19, m, 0, 0, time.UTC)) }
+	o := order("ord-w", "user:default/alice", v1alpha1.PhaseReady)
+	o.Spec.Teardown = &v1alpha1.TeardownRequest{Attempt: 1, RequestedBy: "service:machinery-order-service"}
+	o.Status.Teardown = &v1alpha1.TeardownStatus{Attempt: 1, Outcome: v1alpha1.TeardownWithdrawn}
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseOrdered, Time: at(10)},
+		{Phase: v1alpha1.PhaseReady, Time: at(27), Message: "NativeProxmoxVM demo is Ready"},
+		{Phase: v1alpha1.PhaseTeardownPROpen, Time: at(38), Message: "teardown pull request"},
+		{Phase: v1alpha1.PhaseReady, Time: at(50), Message: "teardown withdrawn: the lifetime was extended", Event: v1alpha1.EventExpiryWithdrawn},
+	}
+	h, _ := handler(t, nil, o)
+	_, d := get(t, h, "/orders/ui/orders/ord-w", nil)
+	if !strings.Contains(d, `<li class="current"><strong>Ready</strong><small>2026-12-20 19:27:00</small><small>NativeProxmoxVM demo is Ready</small><small class="note">2026-12-20 19:50:00 teardown withdrawn`) {
+		t.Errorf("Ready step:\n%s", d)
+	}
+	if strings.Contains(d, "<strong>TeardownPROpen</strong>") {
+		t.Errorf("withdrawn teardown on the path:\n%s", d)
+	}
+	i27, i38, i50 := strings.Index(d, "<td>2026-12-20 19:27:00</td>"), strings.Index(d, "<td>2026-12-20 19:38:00</td>"), strings.Index(d, "<td>2026-12-20 19:50:00</td><td>Ready</td><td>ExpiryWithdrawn</td>")
+	if i27 < 0 || i38 < i27 || i50 < i38 {
+		t.Errorf("history order %d %d %d:\n%s", i27, i38, i50, d)
+	}
+}

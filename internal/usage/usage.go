@@ -239,11 +239,30 @@ func Runtime(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) string {
 	return b.String()
 }
 
-// readySince is the time of the last Ready transition, "" if none.
+// readySince is when the order last became Ready, "" if never.
+//
+// That is when the resource became Ready, not the latest Ready entry:
+// notes within Ready (an extension, the owner) and a return to Ready from a
+// pull request that was closed without touching the resource (a withdrawn
+// or rejected teardown, a rejected change) do not restart it (#117).
 func readySince(o *v1alpha1.Order) string {
-	for i := len(o.Status.History) - 1; i >= 0; i-- {
-		if h := o.Status.History[i]; h.Phase == v1alpha1.PhaseReady {
-			return h.Time.UTC().Format(time.RFC3339)
+	h := o.Status.History
+	for i := len(h) - 1; i >= 0; i-- {
+		if h[i].Phase != v1alpha1.PhaseReady {
+			continue
+		}
+		if i > 0 {
+			switch h[i-1].Phase {
+			case v1alpha1.PhaseReady, v1alpha1.PhaseTeardownPROpen, v1alpha1.PhaseChangePROpen:
+				continue
+			}
+		}
+		return h[i].Time.UTC().Format(time.RFC3339)
+	}
+	// Only returns: the earliest Ready entry.
+	for _, e := range h {
+		if e.Phase == v1alpha1.PhaseReady {
+			return e.Time.UTC().Format(time.RFC3339)
 		}
 	}
 	return ""

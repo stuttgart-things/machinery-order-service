@@ -47,7 +47,8 @@ func extend(t *testing.T, e *env, id string, to time.Time) error {
 
 // TestLifetime: an order with spec.lifetime (#30) is warned, its teardown
 // is asked for once it runs out and waits for a human, reminded about,
-// withdrawn by an extension and asked for again at the new expiry. A human
+// withdrawn by an extension (inside warnBefore: no second warning) and
+// asked for again at the new expiry. A human
 // who closes the expiry teardown keeps the order.
 func TestLifetime(t *testing.T) {
 	e := start(t)
@@ -125,8 +126,10 @@ func TestLifetime(t *testing.T) {
 	}
 	e.wait(t, id, "reminded twice", func(o *v1alpha1.Order) bool { return countEvent(o, v1alpha1.EventExpiryReminder) >= 2 })
 
-	// Extended: the service closes its teardown PR, the order stays.
-	if err := extend(t, e, id, time.Now().Add(6*time.Second)); err != nil {
+	// Extended: the service closes its teardown PR, the order stays. The
+	// new expiry is within warnBefore (4s): the "extended" message names
+	// it, no second "expires soon" (#117).
+	if err := extend(t, e, id, time.Now().Add(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	o = e.wait(t, id, "withdrawn", hasEvent(v1alpha1.EventExpiryWithdrawn))
@@ -137,11 +140,11 @@ func TestLifetime(t *testing.T) {
 		t.Errorf("teardown PR %+v", p)
 	}
 
-	// Runs out again: attempt 2, warned once more before.
+	// Runs out again: attempt 2, without another warning.
 	o = e.wait(t, id, "second teardown", func(o *v1alpha1.Order) bool {
 		return o.Status.Phase == v1alpha1.PhaseTeardownPROpen && o.Spec.Teardown.Attempt == 2
 	})
-	if n := countEvent(o, v1alpha1.EventExpiryWarning); n != 2 {
+	if n := countEvent(o, v1alpha1.EventExpiryWarning); n != 1 {
 		t.Errorf("%d warnings", n)
 	}
 	// A human closes it without an extension: the order stays, no third try.
