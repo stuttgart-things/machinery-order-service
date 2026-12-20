@@ -1,3 +1,10 @@
+# [0.37.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.36.0...v0.37.0) (2026-12-20)
+
+
+### Features
+
+* **notify:** Cancelled message, approval waits settle ([#113](https://github.com/stuttgart-things/machinery-order-service/issues/113)) ([#114](https://github.com/stuttgart-things/machinery-order-service/issues/114)) ([e149e2f](https://github.com/stuttgart-things/machinery-order-service/commit/e149e2f42c6f3e917bf66590acb524796192d78f))
+
 # [0.36.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.35.0...v0.36.0) (2026-12-19)
 
 
