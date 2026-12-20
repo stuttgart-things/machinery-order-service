@@ -122,3 +122,154 @@ func TestChange(t *testing.T) {
 		t.Errorf("second change %v", spec["change"])
 	}
 }
+
+// TestChangeRules: auto-merge and approval of a change need rules with
+// actions: [change] (#67, docs/adr/0009-change-an-order.md).
+func TestChangeRules(t *testing.T) {
+	s := newSetup(t, true)
+	ctx := context.Background()
+	s.renderer.Changeable = map[string]bool{"size": true}
+	s.renderer.AddTemplate("sized-vm", &render.XRType{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeVsphereVM"}, sizedVM)
+	alice := s.token(t, "alice", "backstage-team-ai-personas")
+	carol := s.token(t, "carol", "backstage-team-ai-personas")
+	// pe sees the orders through the owner group and approves as platform
+	pe := s.token(t, "pe", "backstage-team-platform", "backstage-team-ai-personas")
+	errOf := func(out map[string]any) string { s, _ := out["error"].(string); return s }
+	get := func(id string) *v1alpha1.Order {
+		t.Helper()
+		o := &v1alpha1.Order{}
+		if err := s.c.Get(ctx, client.ObjectKey{Namespace: "orders", Name: id}, o); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	ready := func(name string) string {
+		t.Helper()
+		rec, out := s.do(t, "POST", "/api/v1/orders", alice, map[string]any{
+			"template": "sized-vm", "managementCluster": "machinery",
+			"parameters": map[string]any{"name": name, "size": "small", "owner": "group:default/ai-personas"},
+		})
+		if rec.Code != 201 {
+			t.Fatalf("order: %d %v", rec.Code, out)
+		}
+		id := out["metadata"].(map[string]any)["name"].(string)
+		o := get(id)
+		o.Status.Phase = v1alpha1.PhaseReady
+		if err := s.c.Status().Update(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	updateMC := func(f func(mc *v1alpha1.ManagementCluster)) {
+		t.Helper()
+		mc := &v1alpha1.ManagementCluster{}
+		if err := s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+			t.Fatal(err)
+		}
+		f(mc)
+		if err := s.c.Update(ctx, mc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(token, id, what string, body map[string]any) (int, map[string]any) {
+		t.Helper()
+		rec, out := s.do(t, "POST", "/api/v1/orders/"+id+"/"+what, token, body)
+		return rec.Code, out
+	}
+	auto := map[string]any{"parameters": map[string]any{"size": "medium"}, "autoMerge": true}
+
+	// Auto-merge: the setup's rule "personas" covers orders only.
+	id := ready("am1")
+	if code, out := call(alice, id, "change", auto); code != 403 || !strings.Contains(errOf(out), "personas: not for changes") {
+		t.Errorf("rule without change: %d %v", code, out)
+	}
+	updateMC(func(mc *v1alpha1.ManagementCluster) {
+		mc.Spec.AutoMerge.Rules = append(mc.Spec.AutoMerge.Rules, v1alpha1.AutoMergeRule{
+			Name: "resize", Groups: []string{"group:default/ai-personas"}, Templates: []string{"sized-vm"},
+			Parameters: map[string][]string{"size": {"small", "medium"}}, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionChange},
+		})
+	})
+	// The rule must cover the order as it is after the change.
+	if code, out := call(alice, id, "change", map[string]any{"parameters": map[string]any{"size": "large"}, "autoMerge": true}); code != 403 ||
+		!strings.Contains(errOf(out), "size") {
+		t.Errorf("large outside the rule: %d %v", code, out)
+	}
+	// Only the orderer asks for auto-merge.
+	if code, out := call(carol, id, "change", auto); code != 403 || !strings.Contains(errOf(out), "only for the orderer") {
+		t.Errorf("teammate auto-merge: %d %v", code, out)
+	}
+	if o := get(id); o.Spec.Change != nil {
+		t.Fatalf("a refused change was stored: %+v", o.Spec.Change)
+	}
+	if code, out := call(alice, id, "change", auto); code != 202 {
+		t.Fatalf("auto-merge change: %d %v", code, out)
+	}
+	if am := get(id).Spec.Change.AutoMerge; am == nil || am.Rule != "resize" || am.ExpiresAt != nil {
+		t.Errorf("spec.change.autoMerge %+v", am)
+	}
+
+	// Approval: a rule with actions: [change].
+	updateMC(func(mc *v1alpha1.ManagementCluster) {
+		mc.Spec.Approval = &v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{
+			{Name: "orders", Groups: []string{"group:default/platform"}},
+		}}
+	})
+	id2 := ready("ap1")
+	if code, out := call(carol, id2, "change", map[string]any{"parameters": map[string]any{"size": "large"}}); code != 202 {
+		t.Fatalf("change: %d %v", code, out)
+	}
+	o := get(id2)
+	o.Status.Phase = v1alpha1.PhaseChangePROpen
+	o.Status.Change = &v1alpha1.ChangeStatus{Attempt: 1, FromPhase: v1alpha1.PhaseReady, Delivery: &v1alpha1.DeliveryStatus{
+		CommitSHA: "c0ffee", PullRequest: &v1alpha1.PullRequest{Number: 5, State: "open"},
+	}}
+	if err := s.c.Status().Update(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call(pe, id2, "approve", nil); code != 403 || !strings.Contains(errOf(out), "actions: [change]") {
+		t.Errorf("no change rule: %d %v", code, out)
+	}
+	updateMC(func(mc *v1alpha1.ManagementCluster) {
+		mc.Spec.Approval.Rules = append(mc.Spec.Approval.Rules, v1alpha1.ApprovalRule{
+			Name: "changes", Groups: []string{"group:default/platform", "group:default/ai-personas"}, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionChange},
+		})
+	})
+	// Neither whoever asked for the change nor the orderer approves it.
+	if code, out := call(carol, id2, "approve", nil); code != 403 || !strings.Contains(errOf(out), "you asked for this change") {
+		t.Errorf("requester approves: %d %v", code, out)
+	}
+	if code, out := call(alice, id2, "approve", nil); code != 403 || !strings.Contains(errOf(out), "you placed this order") {
+		t.Errorf("orderer approves: %d %v", code, out)
+	}
+	rec, out := s.do(t, "GET", "/api/v1/orders?approvable=true", pe, nil)
+	if items, _ := out["items"].([]any); rec.Code != 200 || len(items) != 1 {
+		t.Errorf("pe approvable: %d %v", rec.Code, out)
+	}
+	if code, out := call(pe, id2, "approve", map[string]any{"comment": "ok"}); code != 202 {
+		t.Fatalf("approve: %d %v", code, out)
+	}
+	o = get(id2)
+	if o.Spec.Decision != nil {
+		t.Errorf("the order's own decision was set: %+v", o.Spec.Decision)
+	}
+	if d := o.Spec.Change.Decision; d == nil || d.Decision != v1alpha1.DecisionApproved || d.By != "user:default/pe" || d.Rule != "changes" || d.CommitSHA != "c0ffee" {
+		t.Errorf("change decision %+v", d)
+	}
+	if code, out := call(pe, id2, "approve", nil); code != 409 || !strings.Contains(errOf(out), "change was approved by user:default/pe already") {
+		t.Errorf("twice: %d %v", code, out)
+	}
+	// Whoever asked for it may withdraw it (reject), also after the approval.
+	if code, out := call(carol, id2, "reject", map[string]any{"reason": "not needed"}); code != 202 {
+		t.Fatalf("requester rejects: %d %v", code, out)
+	}
+	if d := get(id2).Spec.Change.Decision; d.Decision != v1alpha1.DecisionRejected || d.By != "user:default/carol" {
+		t.Errorf("rejected %+v", d)
+	}
+	// A change that is over: 409.
+	o = get(id2)
+	o.Status.Change.Outcome = v1alpha1.ChangeWithdrawn
+	_ = s.c.Status().Update(ctx, o)
+	if code, out := call(pe, id2, "reject", map[string]any{"reason": "x"}); code != 409 || !strings.Contains(errOf(out), "not open") {
+		t.Errorf("closed change: %d %v", code, out)
+	}
+}

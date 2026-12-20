@@ -41,8 +41,11 @@ type RejectRequest struct {
 // delete-claim pull request is open (TeardownPROpen, #101), else the order
 // itself.
 func DecisionAction(o *v1alpha1.Order) v1alpha1.AutoMergeAction {
-	if o.Status.Phase == v1alpha1.PhaseTeardownPROpen {
+	switch o.Status.Phase {
+	case v1alpha1.PhaseTeardownPROpen:
 		return v1alpha1.ActionTeardown
+	case v1alpha1.PhaseChangePROpen:
+		return v1alpha1.ActionChange
 	}
 	return v1alpha1.ActionOrder
 }
@@ -53,12 +56,15 @@ func DecisionRefused(o *v1alpha1.Order, decision string) string {
 	if o.Status.Phase == v1alpha1.PhaseTeardownPROpen {
 		return teardownDecisionRefused(o, decision)
 	}
+	if o.Status.Phase == v1alpha1.PhaseChangePROpen {
+		return changeDecisionRefused(o, decision)
+	}
 	if o.Status.Phase != v1alpha1.PhasePROpen {
 		p := string(o.Status.Phase)
 		if p == "" {
 			p = "not delivered yet"
 		}
-		return fmt.Sprintf("the order is %s: only an order whose pull request is open (PROpen) or whose teardown pull request is open (TeardownPROpen) can be approved or rejected", p)
+		return fmt.Sprintf("the order is %s: only an order whose pull request is open (PROpen), or whose teardown or change pull request is open (TeardownPROpen, ChangePROpen), can be approved or rejected", p)
 	}
 	if o.Spec.Cancel {
 		return "the order is being cancelled"
@@ -69,6 +75,22 @@ func DecisionRefused(o *v1alpha1.Order, decision string) string {
 			return "the order was rejected by " + d.By
 		case decision == v1alpha1.DecisionApproved:
 			return "the order was approved by " + d.By + " already"
+		}
+	}
+	return ""
+}
+
+func changeDecisionRefused(o *v1alpha1.Order, decision string) string {
+	c, cs := o.Spec.Change, o.Status.Change
+	if c == nil || cs == nil || cs.Attempt != c.Attempt || cs.Outcome != "" || cs.Delivery == nil || cs.Delivery.PullRequest == nil {
+		return "the change's pull request is not open"
+	}
+	if d := c.Decision; d != nil {
+		switch {
+		case d.Decision == v1alpha1.DecisionRejected:
+			return "the change was rejected by " + d.By
+		case decision == v1alpha1.DecisionApproved:
+			return "the change was approved by " + d.By + " already"
 		}
 	}
 	return ""
@@ -136,8 +158,11 @@ func (s *Server) mayDecide(c *Caller, o *v1alpha1.Order, mc *v1alpha1.Management
 			verb = "reject"
 		}
 		what := "orders"
-		if action == v1alpha1.ActionTeardown {
+		switch action {
+		case v1alpha1.ActionTeardown:
 			what = "teardowns of orders"
+		case v1alpha1.ActionChange:
+			what = "changes of orders"
 		}
 		return "", fmt.Sprintf("you may not %s %s of %s on %s: %s (rules: GET /api/v1/management-clusters)", verb, what, o.Spec.Template, mc.Name, why)
 	}
@@ -147,11 +172,17 @@ func (s *Server) mayDecide(c *Caller, o *v1alpha1.Order, mc *v1alpha1.Management
 // withdrawer is who may reject the action without a rule: the orderer for
 // the order, whoever asked for it for the teardown.
 func withdrawer(o *v1alpha1.Order, action v1alpha1.AutoMergeAction) string {
-	if action == v1alpha1.ActionTeardown {
+	switch action {
+	case v1alpha1.ActionTeardown:
 		if o.Spec.Teardown == nil {
 			return ""
 		}
 		return o.Spec.Teardown.RequestedBy
+	case v1alpha1.ActionChange:
+		if o.Spec.Change == nil {
+			return ""
+		}
+		return o.Spec.Change.RequestedBy
 	}
 	return o.Spec.RequestedBy
 }
@@ -225,13 +256,20 @@ func (s *Server) decide(ctx context.Context, c *Caller, id, decision, text, rv, 
 		return http.StatusForbidden, ErrorResponse{Error: why}
 	}
 	d := &v1alpha1.OrderDecision{Decision: decision, By: by, At: metav1.Now(), Rule: rule, Comment: text}
-	if action == v1alpha1.ActionTeardown {
+	switch action {
+	case v1alpha1.ActionTeardown:
 		// DecisionRefused made sure the teardown's pull request is open
 		if decision == v1alpha1.DecisionApproved {
 			d.CommitSHA = o.Status.Teardown.Delivery.CommitSHA
 		}
 		o.Spec.Teardown.Decision = d
-	} else {
+	case v1alpha1.ActionChange:
+		// DecisionRefused made sure the change's pull request is open
+		if decision == v1alpha1.DecisionApproved {
+			d.CommitSHA = o.Status.Change.Delivery.CommitSHA
+		}
+		o.Spec.Change.Decision = d
+	default:
 		if decision == v1alpha1.DecisionApproved && o.Status.Delivery != nil {
 			d.CommitSHA = o.Status.Delivery.CommitSHA
 		}

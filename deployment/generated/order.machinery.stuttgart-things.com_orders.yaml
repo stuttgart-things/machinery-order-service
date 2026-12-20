@@ -147,6 +147,69 @@ spec:
                       attempt and status.change.attempt says which one the status is about.
                     minimum: 1
                     type: integer
+                  autoMerge:
+                    description: |-
+                      AutoMerge names the rule that allowed the service to merge the change
+                      pull request itself (a rule with actions: [change]). Unset: a human
+                      or an approver decides.
+                    properties:
+                      expiresAt:
+                        description: |-
+                          ExpiresAt is when the order runs out: intake time plus the rule's
+                          maxLifetime, fixed at intake. The controller then tears the order down
+                          (or cancels it before the merge). Unset: no limit.
+                        format: date-time
+                        type: string
+                      rule:
+                        description: Rule is the name of the ManagementCluster's auto-merge
+                          rule.
+                        minLength: 1
+                        type: string
+                    required:
+                    - rule
+                    type: object
+                  decision:
+                    description: |-
+                      Decision is an approval or rejection of this attempt's change pull
+                      request through the API while it is open (POST
+                      /api/v1/orders/{id}/approve|reject in ChangePROpen). Approved: the
+                      service merges it once its checks pass; Rejected: it closes it and
+                      the order goes back to the phase the change started from.
+                    properties:
+                      at:
+                        format: date-time
+                        type: string
+                      by:
+                        description: By is the approver or rejecter (user:default/<name>),
+                          from the token.
+                        type: string
+                      comment:
+                        description: Comment is the approver's comment or the rejection's
+                          reason.
+                        maxLength: 500
+                        type: string
+                      commitSHA:
+                        description: |-
+                          CommitSHA is the order's commit (status.delivery.commitSHA) when it
+                          was approved: the service merges only while the pull request's head
+                          is this commit, so nothing pushed after the approval is merged
+                          unseen.
+                        type: string
+                      decision:
+                        enum:
+                        - Approved
+                        - Rejected
+                        type: string
+                      rule:
+                        description: |-
+                          Rule is the ManagementCluster's approval rule that allowed it; empty
+                          when the orderer rejected their own order.
+                        type: string
+                    required:
+                    - at
+                    - by
+                    - decision
+                    type: object
                   parameters:
                     description: Parameters are the changed parameters only, as the
                       caller gave them.
@@ -691,6 +754,12 @@ spec:
                 || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision
                 || (oldSelf.teardown.decision.decision == ''Approved'' && self.teardown.decision.decision
                 == ''Rejected'')))))'
+            - message: change.decision is immutable once set within an attempt; only
+                an approval may be followed by a rejection
+              rule: '!has(oldSelf.change) || !has(oldSelf.change.decision) || (has(self.change)
+                && (self.change.attempt != oldSelf.change.attempt || (has(self.change.decision)
+                && (self.change.decision == oldSelf.change.decision || (oldSelf.change.decision.decision
+                == ''Approved'' && self.change.decision.decision == ''Rejected'')))))'
             - message: revisions are only appended
               rule: '!has(oldSelf.revisions) || (has(self.revisions) && size(self.revisions)
                 >= size(oldSelf.revisions))'
@@ -933,6 +1002,11 @@ spec:
                       - TeardownAwaitingApproval
                       - TeardownApproved
                       - TeardownRejected
+                      - ChangeAwaitingApproval
+                      - ChangeApproved
+                      - ChangeRejected
+                      - Changed
+                      - ChangeWithdrawn
                       - ExpiryWarning
                       - Extended
                       - ExpiryWithdrawn

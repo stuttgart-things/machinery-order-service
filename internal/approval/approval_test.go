@@ -157,3 +157,44 @@ func TestSelf(t *testing.T) {
 		t.Error("alice placed the order")
 	}
 }
+
+func TestChangeRules(t *testing.T) {
+	platform := []string{"group:default/platform"}
+	mc := cluster(&v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{
+		{Name: "both", Groups: platform, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionOrder, v1alpha1.ActionTeardown}},
+	}})
+	if EnabledFor(mc, v1alpha1.ActionChange) {
+		t.Error("a rule without change does not cover changes")
+	}
+	if r, why := Find(mc, v1alpha1.ActionChange, "user:default/a", platform, "vm"); r != nil || !strings.Contains(why, "actions: [change]") {
+		t.Errorf("no change rule: %v %q", r, why)
+	}
+	mc.Spec.Approval.Rules = append(mc.Spec.Approval.Rules,
+		v1alpha1.ApprovalRule{Name: "changes", Groups: platform, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionChange}})
+	if !EnabledFor(mc, v1alpha1.ActionChange) {
+		t.Error("enabled")
+	}
+	if r, _ := Find(mc, v1alpha1.ActionChange, "user:default/a", platform, "vm"); r == nil || r.Name != "changes" {
+		t.Errorf("change: %v", r)
+	}
+
+	o := &v1alpha1.Order{Spec: v1alpha1.OrderSpec{
+		RequestedBy: "user:default/alice",
+		Change:      &v1alpha1.ChangeRequest{Attempt: 1, RequestedBy: "user:default/carol"},
+	}}
+	for _, c := range []struct{ owner, by, want string }{
+		{"", "", "identity"},
+		{"", "user:default/carol", "asked for this change"},
+		{"", "user:default/alice", "you placed"},
+		{"user:default/bob", "user:default/bob", "yours"},
+		{"", "user:default/dave", ""},
+	} {
+		got := SelfApprovalChange(o, c.owner, c.by)
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+	if !strings.Contains(Self(o, v1alpha1.ActionChange, "user:default/carol"), "asked for this change") {
+		t.Error("Self for a change")
+	}
+}

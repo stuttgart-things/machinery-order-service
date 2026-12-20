@@ -17,7 +17,8 @@ import (
 
 // requestChange appends a revision whose XR file has old replaced by new,
 // as the API does after its three-way merge (internal/change).
-func requestChange(t *testing.T, e *env, id string, attempt int, old, new string) {
+// mods adjust spec.change before it is written.
+func requestChange(t *testing.T, e *env, id string, attempt int, old, new string, mods ...func(*v1alpha1.ChangeRequest)) {
 	t.Helper()
 	ctx := context.Background()
 	o := &v1alpha1.Order{}
@@ -34,6 +35,9 @@ func requestChange(t *testing.T, e *env, id string, attempt int, old, new string
 	asked, _ := intake.Encode(map[string]any{"size": "large"})
 	now := metav1.Now()
 	o.Spec.Change = &v1alpha1.ChangeRequest{Attempt: attempt, RequestedBy: "user:default/persona-developer", RequestedAt: &now, Reason: "more cpu", Parameters: asked}
+	for _, m := range mods {
+		m(o.Spec.Change)
+	}
 	o.Spec.Revisions = append(o.Spec.Revisions, v1alpha1.Revision{Attempt: attempt, Rendered: *rd})
 	if err := e.c.Update(ctx, o); err != nil {
 		t.Fatal(err)

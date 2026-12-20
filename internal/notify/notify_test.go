@@ -265,3 +265,52 @@ func TestMessagesCancelled(t *testing.T) {
 		t.Errorf("event not carried: %+v", got[0])
 	}
 }
+
+// #67: a change announces its pull request, its approval events, the
+// withdrawal and the change itself; the Changing phase is not announced.
+func TestMessagesChange(t *testing.T) {
+	o := order()
+	o.Status.Change = &v1alpha1.ChangeStatus{Attempt: 1, Delivery: &v1alpha1.DeliveryStatus{
+		PullRequest: &v1alpha1.PullRequest{Number: 12, URL: "https://github.com/o/r/pull/12"},
+	}}
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "ready"},
+		{Phase: v1alpha1.PhaseChangePROpen, Time: metav1.Now(), Message: "change pull request; awaiting approval", Event: v1alpha1.EventChangeAwaitingApproval},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "change rejected by user:default/pe: too big", Event: v1alpha1.EventChangeRejected},
+		{Phase: v1alpha1.PhaseChangePROpen, Time: metav1.Now(), Message: "change pull request"},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "change withdrawn: pull request closed without a merge", Event: v1alpha1.EventChangeWithdrawn},
+		{Phase: v1alpha1.PhaseChangePROpen, Time: metav1.Now(), Message: "change pull request; awaiting approval", Event: v1alpha1.EventChangeAwaitingApproval},
+		{Phase: v1alpha1.PhaseChangePROpen, Time: metav1.Now(), Message: "change approved by user:default/pe (rule platform)", Event: v1alpha1.EventChangeApproved},
+		{Phase: v1alpha1.PhaseChanging, Time: metav1.Now(), Message: "change merged"},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "changed: VM vm1 is Ready", Event: v1alpha1.EventChanged},
+	}
+	got := Messages(o, 1, "")
+	if len(got) != 7 {
+		t.Fatalf("%d messages: %+v", len(got), got)
+	}
+	if got[0].Severity != "warning" || got[0].URL != "https://github.com/o/r/pull/12" ||
+		!strings.HasSuffix(got[0].Tags, ",change,approval,changeawaitingapproval") || !strings.Contains(got[0].Message, "waits for approval #12") {
+		t.Errorf("awaiting: %+v", got[0])
+	}
+	if got[1].Severity != "info" || !strings.Contains(got[1].Message, "too big") || !strings.Contains(got[1].Message, "stays as it was") {
+		t.Errorf("rejected: %+v", got[1])
+	}
+	if got[2].Phase != v1alpha1.PhaseChangePROpen || got[2].Event != "" || !strings.Contains(got[2].Message, "please review and merge it") {
+		t.Errorf("change PR: %+v", got[2])
+	}
+	if got[3].Severity != "info" || got[3].Title != "Change of order ord-1 withdrawn" || strings.Contains(got[3].Tags, "approval") {
+		t.Errorf("withdrawn: %+v", got[3])
+	}
+	if got[5].Severity != "success" || !strings.Contains(got[5].Message, "change approved by user:default/pe") {
+		t.Errorf("approved: %+v", got[5])
+	}
+	if got[6].Severity != "success" || got[6].Title != "Order ord-1 changed" || !strings.HasSuffix(got[6].Tags, ",change,changed") {
+		t.Errorf("changed: %+v", got[6])
+	}
+
+	// with auto-merge the service merges it
+	o.Spec.Change = &v1alpha1.ChangeRequest{Attempt: 1, AutoMerge: &v1alpha1.OrderAutoMerge{Rule: "self"}}
+	if got := Messages(o, 3, ""); !strings.Contains(got[0].Message, "the service merges it") {
+		t.Errorf("auto-merge: %+v", got[0])
+	}
+}

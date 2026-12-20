@@ -131,10 +131,12 @@ func (r *OrderReconciler) settleMessages(ctx context.Context, o *v1alpha1.Order,
 	}
 }
 
-// waited: the timeline has an approval wait, of the order or a teardown.
+// waited: the timeline has an approval wait, of the order, a teardown or a
+// change.
 func waited(history []v1alpha1.PhaseTransition) bool {
 	for _, h := range history {
-		if h.Event == v1alpha1.EventAwaitingApproval || h.Event == v1alpha1.EventTeardownAwaitingApproval {
+		switch h.Event {
+		case v1alpha1.EventAwaitingApproval, v1alpha1.EventTeardownAwaitingApproval, v1alpha1.EventChangeAwaitingApproval:
 			return true
 		}
 	}
@@ -151,6 +153,10 @@ func settled(o *v1alpha1.Order, event string) bool {
 		return o.Status.Phase != v1alpha1.PhasePROpen || o.Spec.Decision != nil
 	case v1alpha1.EventTeardownAwaitingApproval:
 		return o.Status.Phase != v1alpha1.PhaseTeardownPROpen || (o.Spec.Teardown != nil && o.Spec.Teardown.Decision != nil)
+	case v1alpha1.EventChangeAwaitingApproval:
+		// every change attempt waits anew; a message of an earlier attempt
+		// was settled when that attempt left ChangePROpen
+		return o.Status.Phase != v1alpha1.PhaseChangePROpen || (o.Spec.Change != nil && o.Spec.Change.Decision != nil)
 	}
 	return false
 }

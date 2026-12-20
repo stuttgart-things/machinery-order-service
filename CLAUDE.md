@@ -124,6 +124,12 @@ API (`apiRunnable`, every replica).
   `approval.AllowsAction`/`SelfApprovalTeardown`) → `spec.teardown.decision`;
   controller `teardownDecided` (reject = close, back to `FromPhase`, event
   `TeardownRejected`; approve = `approvedPR`, condition `TeardownApproval`).
+  Changes (#67, ADR 0009): in `ChangePROpen` they decide the change-claim PR
+  (`actions: [change]`, `SelfApprovalChange`) → `spec.change.decision`;
+  controller `changeDecided` (reject = close, back, event `ChangeRejected`;
+  approve = `approvedPR`, condition `ChangeApproval`); auto-merge rules with
+  `actions: [change]` → `spec.change.autoMerge`, matched against the new
+  revision (`mergeJob.rendered`), condition `ChangeAutoMerge`.
 - `internal/grpcapi` - gRPC API (`api/proto/order/v1`, generated code next to
   the .proto, `GRPC_PORT` 9090) on top of `internal/api`'s `Server`
   (`Identify`, `Create`, `List`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Hub`); no rules of

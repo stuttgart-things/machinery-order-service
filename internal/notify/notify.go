@@ -217,6 +217,15 @@ func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Messa
 		}
 		auto := o.Spec.Teardown != nil && o.Spec.Teardown.AutoMerge != nil
 		m.Message = fmt.Sprintf("The teardown of %s waits for its pull request%s.", what, prText(pr, auto))
+	case v1alpha1.PhaseChangePROpen:
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Order %s: change pull request open", o.Name)
+		pr := changePR(o)
+		if pr != nil {
+			m.URL = pr.URL
+		}
+		auto := o.Spec.Change != nil && o.Spec.Change.AutoMerge != nil
+		m.Message = fmt.Sprintf("The change of %s waits for its pull request%s.", what, prText(pr, auto))
 	case v1alpha1.PhaseCancelled:
 		// a rejection is its own event (EventRejected); this is a cancel or
 		// a pull request closed without a merge (#113)
@@ -282,6 +291,9 @@ func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what
 		m.Severity = "info"
 		m.Title = fmt.Sprintf("Teardown of order %s rejected", o.Name)
 		m.Message = fmt.Sprintf("%s: %s. It stays.", what, h.Message)
+	case v1alpha1.EventChangeAwaitingApproval, v1alpha1.EventChangeApproved, v1alpha1.EventChangeRejected,
+		v1alpha1.EventChanged, v1alpha1.EventChangeWithdrawn:
+		return changeMessage(o, h, m, what)
 	case v1alpha1.EventExpiryWarning, v1alpha1.EventExtended, v1alpha1.EventExpiryReminder:
 		return lifetimeMessage(o, h, m, what)
 	default:
@@ -318,6 +330,57 @@ func lifetimeMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, w
 	}
 	m.Tags = tags(o, h.Phase) + ",lifetime," + strings.ToLower(h.Event)
 	return m, true
+}
+
+// changeMessage is the message of a change event (#67,
+// docs/adr/0009-change-an-order.md). Its tags carry "change"; the approval
+// events also carry "approval", like those of an order or a teardown.
+func changeMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what string) (Message, bool) {
+	pr := changePR(o)
+	tag := ",change,"
+	switch h.Event {
+	case v1alpha1.EventChangeAwaitingApproval:
+		m.Severity = "warning"
+		m.Title = fmt.Sprintf("Change of order %s waits for approval", o.Name)
+		m.Message = fmt.Sprintf("The change of %s waits for approval%s: approve or reject it in machinery-order-service, or merge or close the pull request.",
+			what, prRef(pr))
+		tag = ",change,approval,"
+	case v1alpha1.EventChangeApproved:
+		m.Severity = "success"
+		m.Title = fmt.Sprintf("Change of order %s approved", o.Name)
+		m.Message = fmt.Sprintf("%s: %s. The service merges the change pull request%s once its checks pass, then Flux applies it.", what, h.Message, prRef(pr))
+		tag = ",change,approval,"
+	case v1alpha1.EventChangeRejected:
+		// a decision, not a failure: the order stays as it was
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Change of order %s rejected", o.Name)
+		m.Message = fmt.Sprintf("%s: %s. It stays as it was.", what, h.Message)
+		tag = ",change,approval,"
+	case v1alpha1.EventChangeWithdrawn:
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Change of order %s withdrawn", o.Name)
+		m.Message = fmt.Sprintf("%s: %s. It stays as it was.", what, h.Message)
+	case v1alpha1.EventChanged:
+		m.Severity = "success"
+		m.Title = fmt.Sprintf("Order %s changed", o.Name)
+		m.Message = fmt.Sprintf("%s is changed and Ready again.", what)
+		if u := o.Status.Usage; u != nil && u.Text != "" {
+			m.Message += "\n\n" + u.Text
+		}
+	}
+	if pr != nil && m.URL == "" {
+		m.URL = pr.URL
+	}
+	m.Tags = tags(o, h.Phase) + tag + strings.ToLower(h.Event)
+	return m, true
+}
+
+// changePR is the pull request of o's current change, or nil.
+func changePR(o *v1alpha1.Order) *v1alpha1.PullRequest {
+	if o.Status.Change == nil {
+		return nil
+	}
+	return prOf(o.Status.Change.Delivery)
 }
 
 // teardownPR is the pull request of o's current teardown, or nil.

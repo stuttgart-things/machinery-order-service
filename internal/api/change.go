@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/automerge"
 	"github.com/stuttgart-things/machinery-order-service/internal/change"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 )
@@ -25,6 +26,11 @@ type ChangeRequest struct {
 	// parameters the template declares changeable.
 	Parameters map[string]any `json:"parameters"`
 	Reason     string         `json:"reason,omitempty"`
+	// AutoMerge asks the service to merge the change's pull request once
+	// its checks pass. Refused (403) unless the caller placed the order and
+	// a rule of the management cluster allows changes (actions: [change])
+	// for the changed order.
+	AutoMerge bool `json:"autoMerge,omitempty"`
 	// ResourceVersion, when set, must still be the order's (409 otherwise).
 	ResourceVersion string `json:"resourceVersion,omitempty"`
 	// RequestedBy is only taken when auth is off; with auth the login is.
@@ -122,6 +128,23 @@ func (s *Server) Change(ctx context.Context, c *Caller, id string, req ChangeReq
 	}
 	now := metav1.Now()
 	o.Spec.Change = &v1alpha1.ChangeRequest{Attempt: attempt, RequestedBy: by, RequestedAt: &now, Reason: req.Reason, Parameters: params}
+	if req.AutoMerge {
+		if by == "" || by != o.Spec.RequestedBy {
+			return http.StatusForbidden, ErrorResponse{Error: fmt.Sprintf(
+				"auto-merge of a change is only for the orderer (%s); change without autoMerge and a human or an approver decides", orNobody(o.Spec.RequestedBy))}
+		}
+		var groups []string
+		if c.ID != nil && s.Auth != nil {
+			groups = s.Auth.Config().Groups(*c.ID)
+		}
+		// the rule must cover the order as it will be after the change
+		rule, why := automerge.Find(mc.Spec.AutoMerge, v1alpha1.ActionChange, by, groups, o.Spec.Template, automerge.Params(plan.Rendered))
+		if rule == nil {
+			return http.StatusForbidden, ErrorResponse{Error: fmt.Sprintf(
+				"auto-merge of a change not allowed on %s: %s. Change without autoMerge and a human or an approver decides (rules: GET /api/v1/management-clusters)", mc.Name, why)}
+		}
+		o.Spec.Change.AutoMerge = &v1alpha1.OrderAutoMerge{Rule: rule.Name}
+	}
 	o.Spec.Revisions = append(o.Spec.Revisions, v1alpha1.Revision{Attempt: attempt, Rendered: *plan.Rendered})
 	if req.ResourceVersion != "" {
 		o.ResourceVersion = req.ResourceVersion
