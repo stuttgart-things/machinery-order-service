@@ -1,6 +1,6 @@
 // Package notify tells people about their orders (#72): one homerun2
 // message per phase change that needs them (PR open, Ready, Failed,
-// teardown PR open, Deleted) and per approval event (awaiting approval,
+// Cancelled, teardown PR open, Deleted) and per approval event (awaiting approval,
 // approved, rejected; docs/adr/0007-approval.md), pitched to a homerun2
 // omni-pitcher. Delivery
 // to a person (mail, inbox) is homerun2's catchers' and #73's business.
@@ -44,6 +44,8 @@ type Message struct {
 	Seq int `json:"-"`
 	// Phase is that entry's phase (not pitched).
 	Phase v1alpha1.Phase `json:"-"`
+	// Event is that entry's event, "" for a phase change (not pitched).
+	Event string `json:"-"`
 }
 
 // Target is an omni-pitcher: its base URL (/pitch is appended) and bearer
@@ -119,7 +121,7 @@ func Messages(o *v1alpha1.Order, from int, uiURL string) []Message {
 			continue
 		}
 		if m, ok := message(o, h, uiURL); ok {
-			m.Seq, m.Phase = i, h.Phase
+			m.Seq, m.Phase, m.Event = i, h.Phase, h.Event
 			out = append(out, m)
 		}
 	}
@@ -214,6 +216,21 @@ func message(o *v1alpha1.Order, h v1alpha1.PhaseTransition, uiURL string) (Messa
 		}
 		auto := o.Spec.Teardown != nil && o.Spec.Teardown.AutoMerge != nil
 		m.Message = fmt.Sprintf("The teardown of %s waits for its pull request%s.", what, prText(pr, auto))
+	case v1alpha1.PhaseCancelled:
+		// a rejection is its own event (EventRejected); this is a cancel or
+		// a pull request closed without a merge (#113)
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Order %s cancelled", o.Name)
+		// h.Message says why: "cancelled: pull request closed", "pull
+		// request closed without a merge", ...
+		m.Message = what + " was cancelled."
+		if h.Message != "" {
+			m.Message = fmt.Sprintf("%s: %s.", what, h.Message)
+		}
+		m.Message += " Nothing was built."
+		if pr := prOf(o.Status.Delivery); pr != nil {
+			m.URL = pr.URL
+		}
 	case v1alpha1.PhaseDeleted:
 		m.Severity = "info"
 		m.Title = fmt.Sprintf("Order %s: deleted", o.Name)

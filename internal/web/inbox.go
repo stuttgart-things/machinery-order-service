@@ -36,7 +36,7 @@ func (u *UI) inboxData(r *http.Request, c *api.Caller) inboxData {
 	}
 	d.Messages = ms
 	for _, m := range ms {
-		if !m.Read {
+		if !m.Read && !m.Done {
 			d.Unread++
 		}
 	}
@@ -76,12 +76,12 @@ func (u *UI) inboxRead(w http.ResponseWriter, r *http.Request) {
 	render(w, inboxRowTmpl, m)
 }
 
-const inboxRowDef = `{{define "msg"}}<tr id="msg-{{.ID}}" class="{{if not .Read}}unread{{end}}">
+const inboxRowDef = `{{define "msg"}}<tr id="msg-{{.ID}}" class="{{if not (or .Read .Done)}}unread{{end}}">
   <td class="muted" title="{{.Time.UTC.Format "2006-01-02 15:04:05"}} UTC">{{ago .Time}}</td>
   <td><span class="pill {{sevClass .Severity}}">{{.Phase}}</span></td>
   <td><strong>{{.Title}}</strong><div class="usage">{{markdown .Text}}</div>{{with .URL}}<a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>{{end}}</td>
   <td><a href="ui/orders/{{.OrderID}}"><code>{{.OrderID}}</code></a><br><span class="muted" title="recipient">{{groupName .Recipient}}</span></td>
-  <td>{{if .Read}}<span class="muted">read</span>{{else}}<button class="plain" hx-post="ui/inbox/{{.ID}}/read" hx-target="#msg-{{.ID}}" hx-swap="outerHTML">Mark read</button>{{end}}</td>
+  <td>{{if .Read}}<span class="muted">read</span>{{else if .Done}}<span class="muted" title="the order no longer waits for this">done</span>{{else}}<button class="plain" hx-post="ui/inbox/{{.ID}}/read" hx-target="#msg-{{.ID}}" hx-swap="outerHTML">Mark read</button>{{end}}</td>
 </tr>{{end}}`
 
 const inboxRowsDef = `{{define "msgs"}}{{range .Messages}}{{template "msg" .}}{{else}}<tr><td colspan="5" class="empty">{{if .Error}}{{.Error}}{{else}}No messages.{{end}}</td></tr>{{end}}{{end}}`

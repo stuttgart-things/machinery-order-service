@@ -27,6 +27,7 @@ const notifyTimeout = 5 * time.Second
 // on into the inbox (#73) and pitches them to homerun2 (#72). Best effort:
 // a failure is logged, the order goes on.
 func (r *OrderReconciler) notify(ctx context.Context, o *v1alpha1.Order, from int) {
+	r.settleMessages(ctx, o, from)
 	msgs := notify.Messages(o, from, r.PublicURL)
 	if len(msgs) == 0 {
 		return
@@ -70,7 +71,7 @@ func (r *OrderReconciler) store(ctx context.Context, o *v1alpha1.Order, m notify
 		},
 		Spec: v1alpha1.MessageSpec{
 			OrderID: o.Name, Recipient: m.AssigneeName, RequestedBy: o.Spec.RequestedBy,
-			Phase: m.Phase, Title: m.Title, Text: m.Message, Severity: m.Severity, URL: m.URL,
+			Phase: m.Phase, Event: m.Event, Title: m.Title, Text: m.Message, Severity: m.Severity, URL: m.URL,
 			Time: o.Status.History[m.Seq].Time,
 		},
 	}
@@ -100,6 +101,58 @@ func (r *OrderReconciler) store(ctx context.Context, o *v1alpha1.Order, m notify
 		return err
 	}
 	return nil
+}
+
+// settleMessages marks the order's "waiting for approval" messages done once the
+// order no longer waits for that decision (#113): approved, rejected,
+// cancelled, merged or closed. Without it the message stayed unread in the
+// inbox of an order that had long ended. from is the first timeline entry
+// the status update added; nothing is listed when none of them can end a
+// wait. Best effort, like the rest of notify.
+func (r *OrderReconciler) settleMessages(ctx context.Context, o *v1alpha1.Order, from int) {
+	if !waited(o.Status.History) || from >= len(o.Status.History) {
+		return
+	}
+	var list v1alpha1.MessageList
+	if err := r.List(ctx, &list, client.InNamespace(o.Namespace), client.MatchingLabels{v1alpha1.OrderIDKey: o.Name}); err != nil {
+		log.FromContext(ctx).Error(err, "order messages not settled")
+		return
+	}
+	now := metav1.Now()
+	for i := range list.Items {
+		m := &list.Items[i]
+		if m.Status.DoneAt != nil || m.Spec.OrderID != o.Name || !settled(o, m.Spec.Event) {
+			continue
+		}
+		m.Status.DoneAt = &now
+		if err := r.Status().Update(ctx, m); err != nil {
+			log.FromContext(ctx).Error(err, "order message not settled", "message", m.Name)
+		}
+	}
+}
+
+// waited: the timeline has an approval wait, of the order or a teardown.
+func waited(history []v1alpha1.PhaseTransition) bool {
+	for _, h := range history {
+		if h.Event == v1alpha1.EventAwaitingApproval || h.Event == v1alpha1.EventTeardownAwaitingApproval {
+			return true
+		}
+	}
+	return false
+}
+
+// settled reports whether a message of event asked for an approval the
+// order no longer waits for: it has a decision, or it left the phase that
+// waits (merged, closed, cancelled, failed). Messages of other events ask
+// for nothing.
+func settled(o *v1alpha1.Order, event string) bool {
+	switch event {
+	case v1alpha1.EventAwaitingApproval:
+		return o.Status.Phase != v1alpha1.PhasePROpen || o.Spec.Decision != nil
+	case v1alpha1.EventTeardownAwaitingApproval:
+		return o.Status.Phase != v1alpha1.PhaseTeardownPROpen || (o.Spec.Teardown != nil && o.Spec.Teardown.Decision != nil)
+	}
+	return false
 }
 
 // shortUID is the first part of o's UID, for names that must differ from

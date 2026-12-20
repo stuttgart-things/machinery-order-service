@@ -367,6 +367,10 @@ message Message {
   google.protobuf.Timestamp time = 10;
   // read is the caller's own read mark.
   bool read = 11;
+  // done: the message asked for something that no longer waits (a
+  // "waiting for approval" whose order was decided, cancelled or moved on,
+  // #113); it is not unread for anyone.
+  bool done = 12;
 }
 
 message Usage {
