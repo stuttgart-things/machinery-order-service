@@ -1,3 +1,10 @@
+# [0.39.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.38.0...v0.39.0) (2026-12-20)
+
+
+### Features
+
+* change an order (ADR 0009, [#67](https://github.com/stuttgart-things/machinery-order-service/issues/67)) ([#111](https://github.com/stuttgart-things/machinery-order-service/issues/111)) ([d6327c3](https://github.com/stuttgart-things/machinery-order-service/commit/d6327c3e3b8d15e9ac4cbb5de913a48dfabf68f6))
+
 # [0.38.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.37.1...v0.38.0) (2026-12-20)
 
 
