@@ -30,6 +30,9 @@ func (r *OrderReconciler) setTeardown(o *v1alpha1.Order, status metav1.Condition
 // (docs/adr/0003-teardown.md). A teardown that cannot be delivered does not
 // fail the order: it stays where it is and the condition says why.
 func (r *OrderReconciler) startTeardown(ctx context.Context, o *v1alpha1.Order) (ctrl.Result, error) {
+	if skipExpiryTeardown(o) {
+		return ctrl.Result{}, nil
+	}
 	t := o.Spec.Teardown
 	ts := &v1alpha1.TeardownStatus{Attempt: t.Attempt, FromPhase: o.Status.Phase}
 	failed := func(msg string) (ctrl.Result, error) {
@@ -62,6 +65,9 @@ func (r *OrderReconciler) startTeardown(ctx context.Context, o *v1alpha1.Order) 
 		body += fmt.Sprintf("\n**Auto-merge:** the service merges this pull request once its checks pass "+
 			"(rule `%s` of ManagementCluster %s, asked for by %s). Close it to stop the teardown.\n",
 			am.Rule, mc.Name, t.RequestedBy)
+	}
+	if expiryTeardown(o) && o.Spec.Lifetime != nil {
+		body += fmt.Sprintf("\n**Lifetime:** order `%s` ran out. Extend it through machinery-order-service to keep it; the service then closes this pull request.\n", o.Name)
 	}
 	approvable := approval.EnabledFor(mc, v1alpha1.ActionTeardown)
 	if approvable {
@@ -144,6 +150,9 @@ func (r *OrderReconciler) followTeardownPR(ctx context.Context, o *v1alpha1.Orde
 		SetPhase(o, from, "teardown withdrawn: pull request closed without a merge")
 		return ctrl.Result{}, nil
 	}
+	if done, err := r.withdrawExpiry(ctx, o, d); err != nil || done {
+		return ctrl.Result{}, err
+	}
 	if t := o.Spec.Teardown; t != nil && t.Decision != nil && t.Attempt == ts.Attempt {
 		// approved or rejected through the API (#101)
 		return r.teardownDecided(ctx, o, pr)
@@ -154,6 +163,7 @@ func (r *OrderReconciler) followTeardownPR(ctx context.Context, o *v1alpha1.Orde
 			condition: ConditionTeardownAutoMerge, opened: v1alpha1.PhaseTeardownPROpen, what: "teardown pull request",
 		})
 	}
+	r.remindExpiry(o, d)
 	o.Status.Message = "teardown pull request " + d.PullRequest.URL + "; a human merges"
 	if mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster); err == nil && approval.EnabledFor(mc, v1alpha1.ActionTeardown) {
 		o.Status.Message = "teardown pull request " + d.PullRequest.URL + "; awaiting approval (or a human merges or closes it)"

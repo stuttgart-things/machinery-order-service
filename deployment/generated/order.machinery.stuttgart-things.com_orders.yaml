@@ -34,7 +34,7 @@ spec:
       name: Requested-By
       priority: 1
       type: string
-    - jsonPath: .spec.autoMerge.expiresAt
+    - jsonPath: .status.expiresAt
       name: Expires
       priority: 1
       type: date
@@ -67,8 +67,8 @@ spec:
             type: object
           spec:
             description: |-
-              OrderSpec is what was ordered. Only Cancel, Teardown and Decision change
-              after the intake.
+              OrderSpec is what was ordered. Only Cancel, Teardown, Decision and an
+              extension of Lifetime change after the intake.
             properties:
               adopted:
                 description: |-
@@ -181,6 +181,77 @@ spec:
                 enum:
                 - pullRequest
                 type: string
+              lifetime:
+                description: |-
+                  Lifetime is how long the order lives (#30,
+                  docs/adr/0008-order-lifetime.md): set at intake from the orderer's
+                  lifetime or the ManagementCluster's default. Once expiresAt is reached
+                  the order is cancelled before its merge, or the service asks for its
+                  teardown after it. POST /api/v1/orders/{id}/extend moves expiresAt
+                  later, up to limit. Unset: no expiry (spec.autoMerge.expiresAt aside).
+                properties:
+                  expiresAt:
+                    description: ExpiresAt is when the order runs out; extensions
+                      move it later.
+                    format: date-time
+                    type: string
+                  extensions:
+                    description: Extensions are the extensions, oldest first.
+                    items:
+                      description: LifetimeExtension is one extension of an order's
+                        lifetime.
+                      properties:
+                        at:
+                          format: date-time
+                          type: string
+                        by:
+                          description: By is who extended it (user:default/<name>).
+                          type: string
+                        from:
+                          description: From is ExpiresAt before the extension, To
+                            after it.
+                          format: date-time
+                          type: string
+                        to:
+                          format: date-time
+                          type: string
+                      required:
+                      - at
+                      - from
+                      - to
+                      type: object
+                    maxItems: 100
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  limit:
+                    description: |-
+                      Limit is the latest ExpiresAt an extension may reach: the intake plus
+                      the policy's max, fixed at intake. Unset: no limit.
+                    format: date-time
+                    type: string
+                  requested:
+                    description: |-
+                      Requested is the lifetime asked for at intake: the orderer's, else
+                      the cluster's default. An extension without a duration extends by it.
+                    type: string
+                  rule:
+                    description: Rule is the ManagementCluster's lifetime rule that
+                      applied, if any.
+                    type: string
+                  source:
+                    description: 'Source is where Requested came from: orderer or
+                      default.'
+                    enum:
+                    - orderer
+                    - default
+                    type: string
+                required:
+                - expiresAt
+                - requested
+                type: object
+                x-kubernetes-validations:
+                - message: expiresAt must not be after limit
+                  rule: '!has(self.limit) || self.expiresAt <= self.limit'
               parameters:
                 description: |-
                   Parameters are the template parameters as the orderer gave them, a JSON
@@ -483,6 +554,12 @@ spec:
             - message: autoMerge is immutable
               rule: has(self.autoMerge) == has(oldSelf.autoMerge) && (!has(self.autoMerge)
                 || self.autoMerge == oldSelf.autoMerge)
+            - message: lifetime is fixed at intake; an extension only moves expiresAt
+                later, up to limit
+              rule: has(self.lifetime) == has(oldSelf.lifetime) && (!has(self.lifetime)
+                || (self.lifetime.requested == oldSelf.lifetime.requested && self.lifetime.expiresAt
+                >= oldSelf.lifetime.expiresAt && has(self.lifetime.limit) == has(oldSelf.lifetime.limit)
+                && (!has(self.lifetime.limit) || self.lifetime.limit == oldSelf.lifetime.limit)))
             - message: decision is immutable once set; only an approval may be followed
                 by a rejection
               rule: '!has(oldSelf.decision) || (has(self.decision) && (self.decision
@@ -603,6 +680,13 @@ spec:
                     description: Repository is owner/name.
                     type: string
                 type: object
+              expiresAt:
+                description: |-
+                  ExpiresAt is when the order runs out (Order.ExpiresAt: spec.lifetime
+                  or spec.autoMerge), kept by the controller for kubectl and clients;
+                  unset when it does not, or no longer can (terminal, torn down).
+                format: date-time
+                type: string
               files:
                 description: Files are the repository paths of every file the order
                   writes.
@@ -642,6 +726,10 @@ spec:
                       - TeardownAwaitingApproval
                       - TeardownApproved
                       - TeardownRejected
+                      - ExpiryWarning
+                      - Extended
+                      - ExpiryWithdrawn
+                      - ExpiryReminder
                       type: string
                     message:
                       type: string
@@ -672,6 +760,33 @@ spec:
                   - time
                   type: object
                 type: array
+              lifetime:
+                description: |-
+                  Lifetime is what the controller did about spec.lifetime (warnings,
+                  extensions in the history, reminders).
+                properties:
+                  extensions:
+                    description: |-
+                      Extensions is how many of spec.lifetime.extensions are in the
+                      history.
+                    type: integer
+                  remindedAt:
+                    format: date-time
+                    type: string
+                  reminderAttempt:
+                    type: integer
+                  reminders:
+                    description: |-
+                      Reminders counts the reminders about the open teardown pull request
+                      of an expired order (attempt ReminderAttempt).
+                    type: integer
+                  warnedFor:
+                    description: |-
+                      WarnedFor is the expiresAt the last warning was about; an extension
+                      arms the warning again.
+                    format: date-time
+                    type: string
+                type: object
               live:
                 description: LiveStatus is the XR as machinery sees it.
                 properties:

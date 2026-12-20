@@ -39,6 +39,7 @@ import (
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/api"
+	"github.com/stuttgart-things/machinery-order-service/internal/lifetime"
 )
 
 //go:embed static
@@ -62,6 +63,7 @@ func (u *UI) Register(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/reject", u.reject)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/teardown", u.teardown)
 	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/dismiss", u.dismiss)
+	mux.HandleFunc("POST "+prefix+"/ui/orders/{id}/extend", u.extend)
 	mux.HandleFunc("GET "+prefix+"/ui/inbox", u.inbox)
 	mux.HandleFunc("GET "+prefix+"/ui/inbox/rows", u.inboxRows)
 	mux.HandleFunc("POST "+prefix+"/ui/inbox/{id}/read", u.inboxRead)
@@ -282,6 +284,7 @@ type detailData struct {
 	CanApprove  bool
 	CanReject   bool
 	CanTearDown bool
+	CanExtend   bool
 	CanDismiss  bool
 	Error       string
 }
@@ -309,6 +312,7 @@ func (u *UI) load(w http.ResponseWriter, r *http.Request) (*api.Caller, *detailD
 	d.CanApprove = u.API.MayApprove(r.Context(), c, o)
 	d.CanReject = u.API.MayReject(r.Context(), c, o)
 	d.CanTearDown = api.TeardownRefused(o) == "" && u.API.MayTearDown(c, o)
+	d.CanExtend = api.ExtendRefused(o) == "" && u.API.MayExtend(c, o)
 	// The service checks what is left when asked; the button needs the
 	// phase and the repository access the checks read with.
 	d.CanDismiss = o.Status.Phase.Dismissable() && u.API.Git != nil && u.API.MaySee(c, o)
@@ -377,6 +381,20 @@ func (u *UI) teardown(w http.ResponseWriter, r *http.Request) {
 		Reason: strings.TrimSpace(r.FormValue("reason")), ResourceVersion: r.FormValue("resourceVersion"),
 	})
 	u.after(w, r, id, status, body, "teardown failed")
+}
+
+// extend moves an order's expiry later (#30); empty: by the lifetime it
+// was given at intake.
+func (u *UI) extend(w http.ResponseWriter, r *http.Request) {
+	c, ok := u.authorize(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	status, body := u.API.Extend(r.Context(), c, id, api.ExtendRequest{
+		Lifetime: strings.TrimSpace(r.FormValue("lifetime")), ResourceVersion: r.FormValue("resourceVersion"),
+	})
+	u.after(w, r, id, status, body, "extension failed")
 }
 
 // dismiss closes a Failed or Cancelled order with nothing left; a refusal
@@ -554,6 +572,21 @@ var funcs = template.FuncMap{
 	"markdown":   markdown,
 	"usageView":  viewUsage,
 	"join":       strings.Join,
+	"lifetime":   lifetime.Format,
+	// in says how long until t: "in 3d", or "ran out" once past.
+	"in": func(t time.Time) string {
+		d := time.Until(t)
+		if d <= 0 {
+			return "ran out"
+		}
+		if d < time.Minute {
+			return "in under a minute"
+		}
+		if d >= 24*time.Hour {
+			return "in " + lifetime.Format(d.Truncate(time.Hour))
+		}
+		return "in " + lifetime.Format(d.Truncate(time.Minute))
+	},
 	// groupNames shows groups without the Backstage default namespace.
 	"groupNames": func(gs []string) string {
 		out := make([]string, len(gs))

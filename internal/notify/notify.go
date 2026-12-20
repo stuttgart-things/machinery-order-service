@@ -1,7 +1,8 @@
 // Package notify tells people about their orders (#72): one homerun2
 // message per phase change that needs them (PR open, Ready, Failed,
-// Cancelled, teardown PR open, Deleted) and per approval event (awaiting approval,
-// approved, rejected; docs/adr/0007-approval.md), pitched to a homerun2
+// Cancelled, teardown PR open, Deleted), per approval event (awaiting
+// approval, approved, rejected; docs/adr/0007-approval.md) and per lifetime
+// event (expiry warning, extension, reminder; #30), pitched to a homerun2
 // omni-pitcher. Delivery
 // to a person (mail, inbox) is homerun2's catchers' and #73's business.
 //
@@ -281,6 +282,8 @@ func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what
 		m.Severity = "info"
 		m.Title = fmt.Sprintf("Teardown of order %s rejected", o.Name)
 		m.Message = fmt.Sprintf("%s: %s. It stays.", what, h.Message)
+	case v1alpha1.EventExpiryWarning, v1alpha1.EventExtended, v1alpha1.EventExpiryReminder:
+		return lifetimeMessage(o, h, m, what)
 	default:
 		return m, false
 	}
@@ -288,6 +291,32 @@ func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what
 		m.URL = pr.URL
 	}
 	m.Tags = tags(o, h.Phase) + ",approval," + strings.ToLower(h.Event)
+	return m, true
+}
+
+// lifetimeMessage is the message of a lifetime event (#30,
+// docs/adr/0008-order-lifetime.md); its tags carry "lifetime". The
+// withdrawal of an expiry teardown after an extension is not announced:
+// the extension was.
+func lifetimeMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what string) (Message, bool) {
+	switch h.Event {
+	case v1alpha1.EventExpiryWarning:
+		m.Severity = "warning"
+		m.Title = fmt.Sprintf("Order %s expires soon", o.Name)
+		m.Message = fmt.Sprintf("%s %s.", what, h.Message)
+	case v1alpha1.EventExtended:
+		m.Severity = "info"
+		m.Title = fmt.Sprintf("Order %s extended", o.Name)
+		m.Message = fmt.Sprintf("%s: %s.", what, h.Message)
+	case v1alpha1.EventExpiryReminder:
+		m.Severity = "warning"
+		m.Title = fmt.Sprintf("Order %s expired, its teardown waits", o.Name)
+		m.Message = fmt.Sprintf("%s %s.", what, h.Message)
+		if pr := teardownPR(o); pr != nil && m.URL == "" {
+			m.URL = pr.URL
+		}
+	}
+	m.Tags = tags(o, h.Phase) + ",lifetime," + strings.ToLower(h.Event)
 	return m, true
 }
 

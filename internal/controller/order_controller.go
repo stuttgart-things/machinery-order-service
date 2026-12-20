@@ -12,8 +12,11 @@
 // An order approved through the API (spec.decision, docs/adr/0007-approval.md)
 // is merged by the service once its checks pass, like an auto-merge.
 //
-// An order with spec.autoMerge.expiresAt (the rule's maxLifetime, #27) is
-// cancelled when it runs out before its merge, and torn down after it.
+// An order with spec.autoMerge.expiresAt (the rule's maxLifetime, #27) or
+// spec.lifetime (#30, docs/adr/0008-order-lifetime.md) is cancelled when it
+// runs out before its merge; after it the service asks for its teardown.
+// A lifetime is warned about before, extendable, and reminded about while
+// its teardown waits for a human.
 //
 // A teardown (spec.teardown, docs/adr/0003-teardown.md) opens a
 // delete-claim pull request; the fleet repo deletes the XR after its merge:
@@ -50,6 +53,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/clusterhealth"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
+	"github.com/stuttgart-things/machinery-order-service/internal/lifetime"
 	"github.com/stuttgart-things/machinery-order-service/internal/machinery"
 	"github.com/stuttgart-things/machinery-order-service/internal/notify"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
@@ -104,6 +108,8 @@ type OrderReconciler struct {
 	PRPoll, LivePoll, ReadyPoll time.Duration
 	// AutoMergeSettle overrides AutoMergeSettle (tests).
 	AutoMergeSettle time.Duration
+	// ExpiryReminderEvery overrides ExpiryReminderEvery (tests).
+	ExpiryReminderEvery time.Duration
 	// Notify pitches the order messages (#72); nil sends none.
 	Notify notify.Sender
 	// Homerun is the global omni-pitcher, for clusters without their own
@@ -198,8 +204,12 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if err != nil {
 		o.Status.Message = err.Error()
 	} else {
+		var warn time.Duration
+		if !restored {
+			warn = r.lifetimeNotes(ctx, o)
+		}
 		withExpiry(o)
-		res = untilExpiry(o, res)
+		res = untilExpiry(o, res, warn)
 	}
 	if !equality.Semantic.DeepEqual(before, &o.Status) {
 		if uerr := r.Status().Update(ctx, o); uerr != nil {
@@ -510,6 +520,13 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		body += fmt.Sprintf("\n\n**Auto-merge:** the service merges this pull request once its checks pass "+
 			"(rule `%s` of ManagementCluster %s, asked for by %s). Close it to stop the order.\n",
 			am.Rule, mc.Name, o.Spec.RequestedBy)
+	}
+	if lt := o.Spec.Lifetime; lt != nil {
+		body += fmt.Sprintf("\n\n**Lifetime:** %s, until %s (extendable", lifetime.Format(lt.Requested.Duration), rfc(lt.ExpiresAt))
+		if lt.Limit != nil {
+			body += " up to " + rfc(*lt.Limit)
+		}
+		body += "). Then the service asks for its teardown.\n"
 	}
 	awaiting := approval.Enabled(mc) && o.Spec.AutoMerge == nil
 	if approval.Enabled(mc) {
