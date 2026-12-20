@@ -71,6 +71,9 @@ const (
 	ConditionAutoMerge = "AutoMerge"
 	// ConditionTeardown: where the teardown stands (spec.teardown).
 	ConditionTeardown = "Teardown"
+	// ConditionChange: where the latest change stands (spec.change,
+	// docs/adr/0009-change-an-order.md).
+	ConditionChange = "Change"
 	// ConditionTeardownAutoMerge: the service's own merge of the teardown PR.
 	ConditionTeardownAutoMerge = "TeardownAutoMerge"
 	// ConditionApproval: where an approval or rejection through the API
@@ -359,7 +362,16 @@ func (r *OrderReconciler) advance(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		if o.TeardownPending() {
 			return r.startTeardown(ctx, o)
 		}
+		if o.ChangePending() && o.Status.Phase.Changeable() {
+			return r.startChange(ctx, o)
+		}
 		return r.followLive(ctx, o)
+
+	case v1alpha1.PhaseChangePROpen:
+		return r.followChangePR(ctx, o)
+
+	case v1alpha1.PhaseChanging:
+		return r.followChanging(ctx, o)
 
 	case v1alpha1.PhaseTeardownPROpen:
 		return r.followTeardownPR(ctx, o)
@@ -803,11 +815,28 @@ func (r *OrderReconciler) followApply(ctx context.Context, o *v1alpha1.Order) (c
 		o.Status.Message = fmt.Sprintf("merged; ManagementCluster %s names no machinery, so the live status is unknown", mc.Name)
 		return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
 	}
-	f := mc.Spec.Flux
-	if f == nil {
+	if mc.Spec.Flux == nil {
 		// No Flux check: Building as soon as machinery sees the XR.
 		return r.live(ctx, o, mcl)
 	}
+	applied, rev, msg, err := r.fluxApplied(ctx, o, mc, mcl, o.Status.Delivery.Repository, o.Status.Delivery.MergeSHA)
+	if err != nil || !applied {
+		if msg != "" {
+			o.Status.Message = "merged; " + msg
+		}
+		return ctrl.Result{RequeueAfter: r.PRPoll}, err
+	}
+	now := metav1.Now()
+	o.Status.Flux.AppliedAt = &now
+	SetPhase(o, v1alpha1.PhaseApplied, "Flux applied "+short(RevisionSHA(rev)))
+	return ctrl.Result{}, nil
+}
+
+// fluxApplied reports whether the cluster's Flux object (spec.flux) applied
+// a revision that contains mergeSHA, and records the revision in
+// status.flux. Not applied: msg says what it waits for.
+func (r *OrderReconciler) fluxApplied(ctx context.Context, o *v1alpha1.Order, mc *v1alpha1.ManagementCluster, mcl machinery.Client, repository, mergeSHA string) (applied bool, rev, msg string, err error) {
+	f := mc.Spec.Flux
 	kind, ns, field := f.Kind, f.Namespace, f.RevisionField
 	if kind == "" {
 		kind = "Kustomization"
@@ -820,33 +849,26 @@ func (r *OrderReconciler) followApply(ctx context.Context, o *v1alpha1.Order) (c
 	}
 	k, err := mcl.Get(ctx, kind, f.Name, ns)
 	if err != nil {
-		return ctrl.Result{}, err
+		return false, "", "", err
 	}
-	rev := ""
 	if k.Found {
 		rev = k.Info[field]
 	}
 	if rev == "" {
-		o.Status.Message = fmt.Sprintf("merged; machinery reports no %s for %s %s/%s", field, kind, ns, f.Name)
-		return ctrl.Result{RequeueAfter: r.PRPoll}, nil
+		return false, "", fmt.Sprintf("machinery reports no %s for %s %s/%s", field, kind, ns, f.Name), nil
 	}
 	if o.Status.Flux == nil {
 		o.Status.Flux = &v1alpha1.FluxStatus{}
 	}
 	o.Status.Flux.LastAppliedRevision = rev
-	d := o.Status.Delivery
-	ok, err := r.Git.Contains(ctx, d.Repository, d.MergeSHA, RevisionSHA(rev))
+	ok, err := r.Git.Contains(ctx, repository, mergeSHA, RevisionSHA(rev))
 	if err != nil {
-		return ctrl.Result{}, err
+		return false, rev, "", err
 	}
 	if !ok {
-		o.Status.Message = fmt.Sprintf("merged; Flux is at %s, waiting for %s", short(RevisionSHA(rev)), short(d.MergeSHA))
-		return ctrl.Result{RequeueAfter: r.PRPoll}, nil
+		return false, rev, fmt.Sprintf("Flux is at %s, waiting for %s", short(RevisionSHA(rev)), short(mergeSHA)), nil
 	}
-	now := metav1.Now()
-	o.Status.Flux.AppliedAt = &now
-	SetPhase(o, v1alpha1.PhaseApplied, "Flux applied "+short(RevisionSHA(rev)))
-	return ctrl.Result{}, nil
+	return true, rev, "", nil
 }
 
 func (r *OrderReconciler) followLive(ctx context.Context, o *v1alpha1.Order) (ctrl.Result, error) {

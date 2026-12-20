@@ -41,7 +41,7 @@ const (
 )
 
 // Phase is where an order stands, across git and the live side.
-// +kubebuilder:validation:Enum=Ordered;Placed;PROpen;Merged;Applied;Recovered;Building;Ready;TeardownPROpen;TearingDown;Deleted;Cancelled;Failed;Dismissed
+// +kubebuilder:validation:Enum=Ordered;Placed;PROpen;Merged;Applied;Recovered;Building;Ready;ChangePROpen;Changing;TeardownPROpen;TearingDown;Deleted;Cancelled;Failed;Dismissed
 type Phase string
 
 const (
@@ -56,6 +56,12 @@ const (
 	PhaseRecovered Phase = "Recovered"
 	PhaseBuilding  Phase = "Building"
 	PhaseReady     Phase = "Ready"
+	// PhaseChangePROpen: the change-claim pull request of spec.change is
+	// open (docs/adr/0009-change-an-order.md).
+	PhaseChangePROpen Phase = "ChangePROpen"
+	// PhaseChanging: the change is merged; the order waits until Flux applied
+	// it and the XR is ready again, then it is Ready.
+	PhaseChanging Phase = "Changing"
 	// PhaseTeardownPROpen: the teardown's delete-claim pull request is open
 	// (docs/adr/0003-teardown.md).
 	PhaseTeardownPROpen Phase = "TeardownPROpen"
@@ -80,7 +86,8 @@ const (
 // keeps them in step).
 var Phases = []Phase{
 	PhaseOrdered, PhasePlaced, PhasePROpen, PhaseMerged, PhaseApplied,
-	PhaseRecovered, PhaseBuilding, PhaseReady, PhaseTeardownPROpen,
+	PhaseRecovered, PhaseBuilding, PhaseReady, PhaseChangePROpen,
+	PhaseChanging, PhaseTeardownPROpen,
 	PhaseTearingDown, PhaseDeleted, PhaseCancelled, PhaseFailed, PhaseDismissed,
 }
 
@@ -102,6 +109,12 @@ func (p Phase) Teardownable() bool {
 		return true
 	}
 	return false
+}
+
+// Changeable reports whether a change may start from the phase
+// (docs/adr/0009-change-an-order.md): only a Ready order.
+func (p Phase) Changeable() bool {
+	return p == PhaseReady
 }
 
 // BeforeMerge reports whether the order's files are not on the default
@@ -140,8 +153,9 @@ type Placement struct {
 	InfraTarget string `json:"infraTarget,omitempty"`
 }
 
-// OrderSpec is what was ordered. Only Cancel, Teardown, Decision and an
-// extension of Lifetime change after the intake.
+// OrderSpec is what was ordered. Only Cancel, Teardown, Decision, Change,
+// Revisions (appended) and an extension of Lifetime change after the
+// intake.
 //
 // +kubebuilder:validation:XValidation:rule="self.template == oldSelf.template && self.placement == oldSelf.placement",message="template and placement are immutable"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.rendered) || (has(self.rendered) && self.rendered == oldSelf.rendered)",message="rendered is immutable once set"
@@ -149,6 +163,7 @@ type Placement struct {
 // +kubebuilder:validation:XValidation:rule="has(self.lifetime) == has(oldSelf.lifetime) && (!has(self.lifetime) || (self.lifetime.requested == oldSelf.lifetime.requested && self.lifetime.expiresAt >= oldSelf.lifetime.expiresAt && has(self.lifetime.limit) == has(oldSelf.lifetime.limit) && (!has(self.lifetime.limit) || self.lifetime.limit == oldSelf.lifetime.limit)))",message="lifetime is fixed at intake; an extension only moves expiresAt later, up to limit"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.decision) || (has(self.decision) && (self.decision == oldSelf.decision || (oldSelf.decision.decision == 'Approved' && self.decision.decision == 'Rejected')))",message="decision is immutable once set; only an approval may be followed by a rejection"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.teardown) || !has(oldSelf.teardown.decision) || (has(self.teardown) && (self.teardown.attempt != oldSelf.teardown.attempt || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision || (oldSelf.teardown.decision.decision == 'Approved' && self.teardown.decision.decision == 'Rejected')))))",message="teardown.decision is immutable once set within an attempt; only an approval may be followed by a rejection"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.revisions) || (has(self.revisions) && size(self.revisions) >= size(oldSelf.revisions))",message="revisions are only appended"
 type OrderSpec struct {
 	// Template is the claim-machinery-api ClaimTemplate to render.
 	// +kubebuilder:validation:MinLength=1
@@ -216,6 +231,20 @@ type OrderSpec struct {
 	// ends Cancelled.
 	// +optional
 	Decision *OrderDecision `json:"decision,omitempty"`
+	// Change asks to change what the order built, through a change-claim
+	// pull request (docs/adr/0009-change-an-order.md). Set by
+	// POST /api/v1/orders/{id}/change together with its revision; a new
+	// request raises Attempt.
+	// +optional
+	Change *ChangeRequest `json:"change,omitempty"`
+	// Revisions are the renders of the changes, one per change attempt,
+	// appended and never edited. spec.rendered stays what was ordered;
+	// status.revision names the revision that is in git
+	// (EffectiveRendered).
+	// +optional
+	// +listType=map
+	// +listMapKey=attempt
+	Revisions []Revision `json:"revisions,omitempty"`
 	// Recovered is set when the Order was rebuilt from git instead of
 	// ordered (POST /api/v1/recover, docs/adr/0004-recover-adopt.md):
 	// spec.rendered holds the files as they are on the base branch, and the
@@ -349,6 +378,90 @@ type TeardownRequest struct {
 	// phase the teardown started from. CommitSHA is the teardown's commit.
 	// +optional
 	Decision *OrderDecision `json:"decision,omitempty"`
+}
+
+// ChangeRequest is one request to change an order
+// (docs/adr/0009-change-an-order.md).
+type ChangeRequest struct {
+	// Attempt numbers the requests; spec.revisions holds the render of each
+	// attempt and status.change.attempt says which one the status is about.
+	// +kubebuilder:validation:Minimum=1
+	Attempt int `json:"attempt"`
+	// RequestedBy is who asked (user:default/<name>).
+	// +optional
+	RequestedBy string `json:"requestedBy,omitempty"`
+	// +optional
+	RequestedAt *metav1.Time `json:"requestedAt,omitempty"`
+	// Reason is shown in the pull request body.
+	// +optional
+	// +kubebuilder:validation:MaxLength=500
+	Reason string `json:"reason,omitempty"`
+	// Parameters are the changed parameters only, as the caller gave them.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
+}
+
+// Revision is the render of one change attempt. Immutable once written.
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="a revision is immutable"
+type Revision struct {
+	// Attempt is the spec.change.attempt this revision belongs to.
+	// +kubebuilder:validation:Minimum=1
+	Attempt int `json:"attempt"`
+	// Rendered are the order's files as the change writes them, and the
+	// parameters after the change.
+	Rendered Rendered `json:"rendered"`
+}
+
+// ChangeStatus is where the change of spec.change stands.
+type ChangeStatus struct {
+	// Attempt is the spec.change.attempt this status is about.
+	Attempt int `json:"attempt"`
+	// FromPhase is the phase the order was in when the change started; a
+	// withdrawn or failed change leaves the order there.
+	// +optional
+	FromPhase Phase `json:"fromPhase,omitempty"`
+	// Outcome is empty while the change runs, Withdrawn when its pull
+	// request was closed unmerged, Failed when it could not be delivered,
+	// Changed once it is applied and the XR is ready.
+	// +optional
+	// +kubebuilder:validation:Enum=Withdrawn;Failed;Changed
+	Outcome string `json:"outcome,omitempty"`
+	// Delivery is the change's pull request.
+	// +optional
+	Delivery *DeliveryStatus `json:"delivery,omitempty"`
+}
+
+// Change outcomes.
+const (
+	ChangeWithdrawn = "Withdrawn"
+	ChangeFailed    = "Failed"
+	ChangeChanged   = "Changed"
+)
+
+// ChangePending reports whether spec.change asks for a change the
+// controller has not started yet.
+func (o *Order) ChangePending() bool {
+	c := o.Spec.Change
+	return c != nil && (o.Status.Change == nil || o.Status.Change.Attempt != c.Attempt)
+}
+
+// ChangeRunning reports whether a change was asked for or started and has
+// no outcome yet.
+func (o *Order) ChangeRunning() bool {
+	return o.ChangePending() || (o.Status.Change != nil && o.Status.Change.Outcome == "")
+}
+
+// RevisionFor is the revision of a change attempt, nil if there is none.
+func (o *Order) RevisionFor(attempt int) *Revision {
+	for i := range o.Spec.Revisions {
+		if o.Spec.Revisions[i].Attempt == attempt {
+			return &o.Spec.Revisions[i]
+		}
+	}
+	return nil
 }
 
 // TeardownStatus is where the teardown of spec.teardown stands.
@@ -737,6 +850,14 @@ type OrderStatus struct {
 	// Teardown is the teardown's progress (spec.teardown).
 	// +optional
 	Teardown *TeardownStatus `json:"teardown,omitempty"`
+	// Change is where the latest change stands
+	// (docs/adr/0009-change-an-order.md).
+	// +optional
+	Change *ChangeStatus `json:"change,omitempty"`
+	// Revision is the spec.revisions attempt that is in git: set when its
+	// change pull request is merged. 0 = spec.rendered (or status.rendered).
+	// +optional
+	Revision int `json:"revision,omitempty"`
 	// ExpiresAt is when the order runs out (Order.ExpiresAt: spec.lifetime
 	// or spec.autoMerge), kept by the controller for kubectl and clients;
 	// unset when it does not, or no longer can (terminal, torn down).
@@ -799,9 +920,15 @@ func init() {
 	SchemeBuilder.Register(&Order{}, &OrderList{})
 }
 
-// EffectiveRendered is the rendered order: the intake's, else the
-// controller's.
+// EffectiveRendered is the rendered order as it is in git: the revision of
+// the latest merged change (status.revision, docs/adr/0009-change-an-order.md),
+// else the intake's, else the controller's.
 func (o *Order) EffectiveRendered() *Rendered {
+	if o.Status.Revision > 0 {
+		if rv := o.RevisionFor(o.Status.Revision); rv != nil {
+			return &rv.Rendered
+		}
+	}
 	if o.Spec.Rendered != nil {
 		return o.Spec.Rendered
 	}

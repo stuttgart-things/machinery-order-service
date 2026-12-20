@@ -86,7 +86,9 @@ func expiryArmed(o *v1alpha1.Order) bool {
 // still merged under that rule while it allows teardowns. It reports
 // whether it changed the order.
 func (r *OrderReconciler) expire(ctx context.Context, o *v1alpha1.Order) (bool, error) {
-	if !o.ExpiredAt(time.Now()) || !expiryArmed(o) || !o.Status.Phase.Teardownable() {
+	// A running change is decided first (docs/adr/0009-change-an-order.md):
+	// the expiry teardown follows once the order is back.
+	if !o.ExpiredAt(time.Now()) || !expiryArmed(o) || !o.Status.Phase.Teardownable() || o.ChangeRunning() {
 		return false, nil
 	}
 	now := metav1.Now()
@@ -271,7 +273,7 @@ func untilExpiry(o *v1alpha1.Order, res ctrl.Result, warn time.Duration) ctrl.Re
 	if warn > 0 {
 		shorten(warn)
 	}
-	if e := o.ExpiresAt(); e != nil && expiryArmed(o) {
+	if e := o.ExpiresAt(); e != nil && expiryArmed(o) && !o.ChangeRunning() {
 		shorten(time.Until(e.Time))
 	}
 	return res

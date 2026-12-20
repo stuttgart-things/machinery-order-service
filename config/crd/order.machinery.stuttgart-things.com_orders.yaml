@@ -67,8 +67,9 @@ spec:
             type: object
           spec:
             description: |-
-              OrderSpec is what was ordered. Only Cancel, Teardown, Decision and an
-              extension of Lifetime change after the intake.
+              OrderSpec is what was ordered. Only Cancel, Teardown, Decision, Change,
+              Revisions (appended) and an extension of Lifetime change after the
+              intake.
             properties:
               adopted:
                 description: |-
@@ -133,6 +134,37 @@ spec:
                   closed and the order ends Cancelled; after the merge it is refused
                   (spec.teardown removes a merged order, docs/adr/0003-teardown.md).
                 type: boolean
+              change:
+                description: |-
+                  Change asks to change what the order built, through a change-claim
+                  pull request (docs/adr/0009-change-an-order.md). Set by
+                  POST /api/v1/orders/{id}/change together with its revision; a new
+                  request raises Attempt.
+                properties:
+                  attempt:
+                    description: |-
+                      Attempt numbers the requests; spec.revisions holds the render of each
+                      attempt and status.change.attempt says which one the status is about.
+                    minimum: 1
+                    type: integer
+                  parameters:
+                    description: Parameters are the changed parameters only, as the
+                      caller gave them.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                  reason:
+                    description: Reason is shown in the pull request body.
+                    maxLength: 500
+                    type: string
+                  requestedAt:
+                    format: date-time
+                    type: string
+                  requestedBy:
+                    description: RequestedBy is who asked (user:default/<name>).
+                    type: string
+                required:
+                - attempt
+                type: object
               decision:
                 description: |-
                   Decision is an approval or rejection through the API while the pull
@@ -448,6 +480,93 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: set
+              revisions:
+                description: |-
+                  Revisions are the renders of the changes, one per change attempt,
+                  appended and never edited. spec.rendered stays what was ordered;
+                  status.revision names the revision that is in git
+                  (EffectiveRendered).
+                items:
+                  description: Revision is the render of one change attempt. Immutable
+                    once written.
+                  properties:
+                    attempt:
+                      description: Attempt is the spec.change.attempt this revision
+                        belongs to.
+                      minimum: 1
+                      type: integer
+                    rendered:
+                      description: |-
+                        Rendered are the order's files as the change writes them, and the
+                        parameters after the change.
+                      properties:
+                        effectiveParameters:
+                          description: |-
+                            EffectiveParameters are the parameters the template was rendered
+                            with, as claim-machinery-api answered them (v0.52.0+): Parameters
+                            plus what the orderer's profile and the template filled in
+                            (defaults, fixed and hidden values). The usage text reads them over
+                            Parameters, so a profile default that differs from the template's
+                            is described as rendered. Empty with an older claim-machinery-api.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        files:
+                          description: Files are the files the order writes, in render
+                            order.
+                          items:
+                            description: RenderedFile is one file of the rendered
+                              order.
+                            properties:
+                              content:
+                                description: Content is the file as written.
+                                type: string
+                              path:
+                                description: Path is relative to the repository root.
+                                type: string
+                            required:
+                            - content
+                            - path
+                            type: object
+                          type: array
+                        parameters:
+                          description: |-
+                            Parameters are the parameters sent to claim-machinery-api, a JSON
+                            object.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        platformUsage:
+                          description: |-
+                            PlatformUsage is the ClaimTemplate's spec.platformUsage when it was
+                            rendered (claim-machinery-api#200): the platform-facing template
+                            part (#81).
+                          maxLength: 16384
+                          type: string
+                        renderedAt:
+                          description: RenderedAt is when it was rendered.
+                          format: date-time
+                          type: string
+                        usage:
+                          description: |-
+                            Usage is the ClaimTemplate's spec.usage when it was rendered
+                            (claim-machinery-api#198): the template part of status.usage, a Go
+                            text/template like the ManagementCluster's spec.usage.
+                          maxLength: 16384
+                          type: string
+                      required:
+                      - files
+                      - renderedAt
+                      type: object
+                  required:
+                  - attempt
+                  - rendered
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a revision is immutable
+                    rule: self == oldSelf
+                type: array
+                x-kubernetes-list-map-keys:
+                - attempt
+                x-kubernetes-list-type: map
               teardown:
                 description: |-
                   Teardown asks to remove what the order built, through a delete-claim
@@ -572,6 +691,9 @@ spec:
                 || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision
                 || (oldSelf.teardown.decision.decision == ''Approved'' && self.teardown.decision.decision
                 == ''Rejected'')))))'
+            - message: revisions are only appended
+              rule: '!has(oldSelf.revisions) || (has(self.revisions) && size(self.revisions)
+                >= size(oldSelf.revisions))'
           status:
             description: OrderStatus is where the order stands.
             properties:
@@ -580,6 +702,91 @@ spec:
                   AdoptedBy is the stuttgart-things.com/adopted-by annotation of the
                   order's XR, under the same rule as Owner.
                 type: string
+              change:
+                description: |-
+                  Change is where the latest change stands
+                  (docs/adr/0009-change-an-order.md).
+                properties:
+                  attempt:
+                    description: Attempt is the spec.change.attempt this status is
+                      about.
+                    type: integer
+                  delivery:
+                    description: Delivery is the change's pull request.
+                    properties:
+                      baseBranch:
+                        type: string
+                      branch:
+                        type: string
+                      commitSHA:
+                        description: CommitSHA is the commit on Branch with the order's
+                          files.
+                        type: string
+                      kustomizations:
+                        description: Kustomizations are the kustomization.yaml files
+                          the order appended to.
+                        items:
+                          type: string
+                        type: array
+                      mergeSHA:
+                        description: MergeSHA is the commit on the base branch that
+                          brought the files in.
+                        type: string
+                      pullRequest:
+                        description: PullRequest is the pull request that delivers
+                          the order.
+                        properties:
+                          number:
+                            type: integer
+                          state:
+                            description: State is open, closed or merged.
+                            type: string
+                          url:
+                            type: string
+                        required:
+                        - number
+                        - state
+                        - url
+                        type: object
+                      repository:
+                        description: Repository is owner/name.
+                        type: string
+                    type: object
+                  fromPhase:
+                    description: |-
+                      FromPhase is the phase the order was in when the change started; a
+                      withdrawn or failed change leaves the order there.
+                    enum:
+                    - Ordered
+                    - Placed
+                    - PROpen
+                    - Merged
+                    - Applied
+                    - Recovered
+                    - Building
+                    - Ready
+                    - ChangePROpen
+                    - Changing
+                    - TeardownPROpen
+                    - TearingDown
+                    - Deleted
+                    - Cancelled
+                    - Failed
+                    - Dismissed
+                    type: string
+                  outcome:
+                    description: |-
+                      Outcome is empty while the change runs, Withdrawn when its pull
+                      request was closed unmerged, Failed when it could not be delivered,
+                      Changed once it is applied and the XR is ready.
+                    enum:
+                    - Withdrawn
+                    - Failed
+                    - Changed
+                    type: string
+                required:
+                - attempt
+                type: object
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
@@ -745,6 +952,8 @@ spec:
                       - Recovered
                       - Building
                       - Ready
+                      - ChangePROpen
+                      - Changing
                       - TeardownPROpen
                       - TearingDown
                       - Deleted
@@ -847,6 +1056,8 @@ spec:
                 - Recovered
                 - Building
                 - Ready
+                - ChangePROpen
+                - Changing
                 - TeardownPROpen
                 - TearingDown
                 - Deleted
@@ -938,6 +1149,11 @@ spec:
                 - files
                 - renderedAt
                 type: object
+              revision:
+                description: |-
+                  Revision is the spec.revisions attempt that is in git: set when its
+                  change pull request is merged. 0 = spec.rendered (or status.rendered).
+                type: integer
               teardown:
                 description: Teardown is the teardown's progress (spec.teardown).
                 properties:
@@ -999,6 +1215,8 @@ spec:
                     - Recovered
                     - Building
                     - Ready
+                    - ChangePROpen
+                    - Changing
                     - TeardownPROpen
                     - TearingDown
                     - Deleted

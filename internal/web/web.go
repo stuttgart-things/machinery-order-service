@@ -482,6 +482,9 @@ var recoveredPath = []v1alpha1.Phase{v1alpha1.PhaseRecovered, v1alpha1.PhaseBuil
 // teardownPath follows path once a teardown was asked for.
 var teardownPath = []v1alpha1.Phase{v1alpha1.PhaseTeardownPROpen, v1alpha1.PhaseTearingDown, v1alpha1.PhaseDeleted}
 
+// changePath follows Ready while a change runs (docs/adr/0009-change-an-order.md).
+var changePath = []v1alpha1.Phase{v1alpha1.PhaseChangePROpen, v1alpha1.PhaseChanging}
+
 func timeline(o *v1alpha1.Order) []step {
 	seen := map[v1alpha1.Phase]v1alpha1.PhaseTransition{}
 	notes := map[v1alpha1.Phase][]string{}
@@ -502,6 +505,9 @@ func timeline(o *v1alpha1.Order) []step {
 			// recovered before the merge: from PROpen on
 			phases = path[slices.Index(path, v1alpha1.PhasePROpen):]
 		}
+	}
+	if o.Status.Phase == v1alpha1.PhaseChangePROpen || o.Status.Phase == v1alpha1.PhaseChanging {
+		phases = append(slices.Clone(phases), changePath...)
 	}
 	if o.Spec.Teardown != nil {
 		phases = append(slices.Clone(phases), teardownPath...)

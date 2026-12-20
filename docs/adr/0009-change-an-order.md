@@ -111,3 +111,13 @@ Ready ──change──▶ ChangePROpen ──merge──▶ Changing ──app
 4. stuttgart-things: `allowed_paths()` for further kinds, rules with `change` in LabUL.
 5. claims and sthings-backstage clients.
 6. Acceptance in LabUL: resize an ordered VM, approve, teardown afterwards removes the right files.
+
+## Addendum: first implementation (2026-12-19)
+
+Refinements found while implementing step 3, without changing the decision:
+
+- **Three-way merge instead of a plain diff check.** The service renders twice with the caller's token, with the parameters as they are and with the changed ones, and applies only the difference between the two renders to the file in git (`internal/change`). A value the difference touches must be in git what the first render says, else 409. So a template that changed elsewhere since the order does not refuse the change, and does not slip into it either.
+- **Identity parameters are left to the login in both renders** and kept from git. claim-machinery-api binds `requested_by` (and an empty `owner`) to the login, so a teammate's render would otherwise carry the teammate. Both renders carry the same login, the difference never touches them, and `rendered.parameters` of the revision keeps the order's `owner` and `requested_by` (visibility, ADR 0001).
+- **Each change attempt is its own delivery:** the commit carries `Order-Attempt: change-<n>` next to `Order-Id`, so `Open` does not take an earlier attempt's merged pull request on the same `change-claim/<xr>` branch for this one.
+- The drift guard runs twice: at the request (`GET` of the files on the base branch, 409) and at the delivery (`Replace` with the SHA-256 of the file the order last wrote).
+- First slice (this PR): CRD (`spec.change`, `spec.revisions`, `status.change`, `status.revision`, phases `ChangePROpen`/`Changing`), `POST /api/v1/orders/{id}/change`, controller phases, timeline in the UI. Still to come: rules with `actions: [change]` (auto-merge, approval), notifications, gRPC `ChangeOrder`, the UI form, the VM resize run, clients.
