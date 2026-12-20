@@ -169,6 +169,16 @@ API (`apiRunnable`, every replica).
   (what the service sent) overlaid with `rendered.effectiveParameters`
   (claim-machinery-api v0.52.0+ answers the values it rendered with, profile
   and template defaults included; `render.Client.RenderEffective`).
+- Lifetime (#30, ADR 0008): `internal/lifetime` (`Resolve` the MC's
+  `spec.lifetime` policy, `Intake`, `Extend`, `ParseDuration` with `d`/`w`),
+  Order `spec.lifetime` (CEL: only `expiresAt` moves, later, up to `limit`),
+  `Order.ExpiresAt` = earlier of lifetime and `autoMerge.expiresAt`
+  (`status.expiresAt`). `internal/api/extend.go` (`POST .../extend`, gRPC
+  `ExtendOrder`, UI). Controller `expiry.go`: `expiryArmed`, `expire`
+  (teardown as `service:…`, never auto-merged; only an auto-merge rule's maxLifetime is),
+  `lifetimeNotes` (events `Extended`, `ExpiryWarning`), `withdrawExpiry`
+  (an extension closes the service's open expiry teardown, `ExpiryWithdrawn`),
+  `remindExpiry` (`ExpiryReminder`, 24h, at most 3).
 - `internal/targetclusters` - who may name which clusters in an order's
   cluster parameters (#106; `clusters` of xr-minio-bucket): ManagementCluster
   `spec.targetClusters` (`parameters`, default `[clusters]`; `rules` with

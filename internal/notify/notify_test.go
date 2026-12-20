@@ -208,6 +208,40 @@ func TestMessagesRestored(t *testing.T) {
 	}
 }
 
+// #30: the expiry warning, an extension and a reminder are announced, the
+// withdrawal of the expiry teardown after an extension is not (and is no
+// second Ready message either).
+func TestMessagesLifetime(t *testing.T) {
+	o := order()
+	o.Status.Teardown = &v1alpha1.TeardownStatus{Attempt: 1, Delivery: &v1alpha1.DeliveryStatus{
+		PullRequest: &v1alpha1.PullRequest{Number: 9, URL: "https://github.com/o/r/pull/9"},
+	}}
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "ready"},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "expires at 2026-12-27T10:00:00Z (in 1d)", Event: v1alpha1.EventExpiryWarning},
+		{Phase: v1alpha1.PhaseTeardownPROpen, Time: metav1.Now(), Message: "teardown pull request"},
+		{Phase: v1alpha1.PhaseTeardownPROpen, Time: metav1.Now(), Message: "expired at …; its teardown pull request #9 is still open", Event: v1alpha1.EventExpiryReminder},
+		{Phase: v1alpha1.PhaseTeardownPROpen, Time: metav1.Now(), Message: "lifetime extended by user:default/martin to …", Event: v1alpha1.EventExtended},
+		{Phase: v1alpha1.PhaseReady, Time: metav1.Now(), Message: "teardown withdrawn: the lifetime was extended", Event: v1alpha1.EventExpiryWithdrawn},
+	}
+	got := Messages(o, 1, "")
+	if len(got) != 4 {
+		t.Fatalf("%d messages: %+v", len(got), got)
+	}
+	if got[0].Severity != "warning" || got[0].Title != "Order ord-1 expires soon" || !strings.HasSuffix(got[0].Tags, ",lifetime,expirywarning") {
+		t.Errorf("warning: %+v", got[0])
+	}
+	if got[1].Phase != v1alpha1.PhaseTeardownPROpen {
+		t.Errorf("teardown PR: %+v", got[1])
+	}
+	if got[2].Severity != "warning" || got[2].URL != "https://github.com/o/r/pull/9" || !strings.Contains(got[2].Message, "still open") {
+		t.Errorf("reminder: %+v", got[2])
+	}
+	if got[3].Severity != "info" || got[3].Title != "Order ord-1 extended" {
+		t.Errorf("extended: %+v", got[3])
+	}
+}
+
 // A cancel or a pull request closed without a merge tells the orderer
 // (#113); a rejection stays its own event.
 func TestMessagesCancelled(t *testing.T) {

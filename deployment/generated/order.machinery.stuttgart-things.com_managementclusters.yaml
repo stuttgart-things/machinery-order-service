@@ -351,6 +351,75 @@ spec:
               lab:
                 description: Lab is informational (labda, labul).
                 type: string
+              lifetime:
+                description: Lifetime limits how long orders live (#30, docs/adr/0008-order-lifetime.md).
+                properties:
+                  default:
+                    description: |-
+                      Default is the lifetime of an order that asks for none; unset: such
+                      an order does not expire.
+                    type: string
+                  max:
+                    description: |-
+                      Max is the longest lifetime an order may ask for, counted from the
+                      intake; extensions end there too. Unset: no limit.
+                    type: string
+                  rules:
+                    description: |-
+                      Rules override Default and Max for some orderers and templates; the
+                      first rule that matches wins, a field it leaves unset comes from
+                      above.
+                    items:
+                      description: |-
+                        LifetimeRule is a lifetime policy for some orderers and templates. Unlike
+                        an auto-merge rule it grants nothing, so a rule without users and groups
+                        matches every orderer.
+                      properties:
+                        default:
+                          type: string
+                        groups:
+                          description: Groups are the orderer's groups (group:default/<name>).
+                          items:
+                            type: string
+                          type: array
+                        max:
+                          type: string
+                        name:
+                          minLength: 1
+                          type: string
+                        templates:
+                          description: Templates the rule covers; empty = any.
+                          items:
+                            type: string
+                          type: array
+                        users:
+                          description: Users are orderers (user:default/<name>); with
+                            Groups empty too, any.
+                          items:
+                            type: string
+                          type: array
+                      required:
+                      - name
+                      type: object
+                      x-kubernetes-validations:
+                      - message: default must not exceed max
+                        rule: '!has(self.default) || !has(self.max) || duration(self.default)
+                          <= duration(self.max)'
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  warnBefore:
+                    description: |-
+                      WarnBefore is how long before the expiry the orderer (or the owner)
+                      is warned. Unset: 24h; 0s: no warning.
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: default must not exceed max
+                  rule: '!has(self.default) || !has(self.max) || duration(self.default)
+                    <= duration(self.max)'
               machinery:
                 description: Machinery is the live side.
                 properties:
