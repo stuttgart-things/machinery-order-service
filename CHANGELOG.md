@@ -1,3 +1,10 @@
+# [0.40.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.39.1...v0.40.0) (2026-12-21)
+
+
+### Features
+
+* **change:** VM resize run for a change (ADR 0009) ([#119](https://github.com/stuttgart-things/machinery-order-service/issues/119)) ([e02f3c3](https://github.com/stuttgart-things/machinery-order-service/commit/e02f3c3513ada77ccff8395db29cba820a6cfb3f)), closes [#116](https://github.com/stuttgart-things/machinery-order-service/issues/116)
+
 ## [0.39.1](https://github.com/stuttgart-things/machinery-order-service/compare/v0.39.0...v0.39.1) (2026-12-20)
 
 
