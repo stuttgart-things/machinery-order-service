@@ -219,3 +219,24 @@ func TestMakeNeverShrinksTheDisk(t *testing.T) {
 	step(3, "small", "2", "64")  // down again
 	step(4, "large", "8", "100") // up beyond: grows from git's 64
 }
+
+// TestMergeDocumentKeepsLayout: a value change edits its line only; the
+// rest of the file keeps git's indentation and comments (#122).
+func TestMergeDocumentKeepsLayout(t *testing.T) {
+	git := "spec:\n  vm:\n    cpu: \"4\"  # size medium\n    disk: \"64\"\n  roles:\n  - a\n  - b\n"
+	before := "spec:\n  vm:\n    cpu: \"4\"\n    disk: \"64\"\n  roles:\n    - a\n    - b\n"
+	after := "spec:\n  vm:\n    cpu: \"8\"\n    disk: \"100\"\n  roles:\n    - a\n    - b\n"
+	got, err := change.MergeDocument(git, before, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "spec:\n  vm:\n    cpu: \"8\"  # size medium\n    disk: \"100\"\n  roles:\n  - a\n  - b\n"
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	// a structural change still re-encodes
+	got, err = change.MergeDocument(git, before, after+"  extra: 1\n")
+	if err != nil || !strings.Contains(got, "extra: 1") {
+		t.Errorf("structural: %v\n%s", err, got)
+	}
+}

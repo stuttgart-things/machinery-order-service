@@ -71,6 +71,13 @@ func MergeDocument(eff, before, after string) (string, error) {
 		if wok != hok || (wok && !equal(want, have)) {
 			return "", fmt.Errorf("%s is not what the template renders (changed in git, or the template changed since the order); re-order or change the file in git", pathString(ed.path))
 		}
+	}
+	// Only values on their own line change (a resize): edit those lines and
+	// leave the rest of the file as git has it, indentation included (#122).
+	if out, ok := inPlace(eff, e, edits); ok {
+		return out, nil
+	}
+	for _, ed := range edits {
 		if err := apply(e, ed); err != nil {
 			return "", fmt.Errorf("%s: %w", pathString(ed.path), err)
 		}
@@ -218,4 +225,59 @@ func apply(root *yaml.Node, ed edit) error {
 		parent.Content = append(parent.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: last.key}, ed.node)
 	}
 	return nil
+}
+
+// inPlace replaces the scalar values the edits change in the text of eff,
+// line by line, when every edit replaces a single-line block scalar with
+// another one and no two edits share a line. Otherwise ok is false and the
+// caller re-encodes the document.
+func inPlace(eff string, root *yaml.Node, edits []edit) (string, bool) {
+	lines := strings.Split(eff, "\n")
+	seen := map[int]bool{}
+	type change struct {
+		line, col int
+		old       string
+		text      string
+	}
+	var changes []change
+	for _, ed := range edits {
+		have, ok := lookup(root, ed.path)
+		if !ok || ed.node == nil || ed.node.Kind != yaml.ScalarNode || have.Kind != yaml.ScalarNode ||
+			have.Line < 1 || have.Line > len(lines) || seen[have.Line] ||
+			have.Style&(yaml.LiteralStyle|yaml.FoldedStyle|yaml.FlowStyle) != 0 || strings.Contains(have.Value, "\n") {
+			return "", false
+		}
+		seen[have.Line] = true
+		n := *ed.node
+		n.HeadComment, n.LineComment, n.FootComment = "", "", ""
+		raw, err := yaml.Marshal(&n)
+		if err != nil {
+			return "", false
+		}
+		text := strings.TrimSuffix(string(raw), "\n")
+		if strings.Contains(text, "\n") {
+			return "", false
+		}
+		line := lines[have.Line-1]
+		col := have.Column - 1
+		if col < 0 || col > len(line) {
+			return "", false
+		}
+		old := line[col:]
+		if i := strings.Index(old, " #"); i >= 0 {
+			old = old[:i]
+		}
+		old = strings.TrimRight(old, " \t")
+		// the old token must parse as the value git holds
+		var v1 any
+		if yaml.Unmarshal([]byte(old), &v1) != nil || !reflect.DeepEqual(v1, value(have)) {
+			return "", false
+		}
+		changes = append(changes, change{line: have.Line - 1, col: col, old: old, text: text})
+	}
+	for _, c := range changes {
+		l := lines[c.line]
+		lines[c.line] = l[:c.col] + c.text + l[c.col+len(c.old):]
+	}
+	return strings.Join(lines, "\n"), true
 }
