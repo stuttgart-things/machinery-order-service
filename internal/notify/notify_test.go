@@ -41,7 +41,7 @@ func TestMessagesOnlyNewNotablePhases(t *testing.T) {
 	history(o, v1alpha1.PhaseOrdered, v1alpha1.PhasePlaced, v1alpha1.PhasePROpen)
 	got := Messages(o, 0, "https://orders.example/")
 	if len(got) != 1 || got[0].URL != "https://github.com/o/r/pull/7" || got[0].AssigneeName != "user:default/martin" ||
-		got[0].Tags != "order,propen,machinery-hv,ManagedNamespace" ||
+		got[0].Tags != "order,propen,machinery-hv,ManagedNamespace,order=ord-1" ||
 		!strings.Contains(got[0].Message, "ManagedNamespace mos-martin (order ord-1) waits for its pull request #7") {
 		t.Fatalf("%+v", got)
 	}
@@ -125,7 +125,7 @@ func TestMessagesApproval(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	if got[0].Severity != "warning" || got[0].URL != "https://orders.example/ui/orders/ord-1" ||
-		got[0].Tags != "order,propen,machinery-hv,ManagedNamespace,approval,awaitingapproval" ||
+		got[0].Tags != "order,propen,machinery-hv,ManagedNamespace,order=ord-1,approval,awaitingapproval" ||
 		!strings.Contains(got[0].Message, "waits for approval #7") {
 		t.Errorf("awaiting: %+v", got[0])
 	}
@@ -258,7 +258,7 @@ func TestMessagesCancelled(t *testing.T) {
 	if m.Phase != v1alpha1.PhaseCancelled || m.Event != "" || m.Severity != "info" || m.Title != "Order ord-1 cancelled" ||
 		m.URL != "https://github.com/o/r/pull/7" || m.AssigneeName != "user:default/martin" ||
 		m.Message != "ManagedNamespace mos-martin (order ord-1): cancelled by user:default/martin: pull request closed. Nothing was built." ||
-		m.Tags != "order,cancelled,machinery-hv,ManagedNamespace" {
+		m.Tags != "order,cancelled,machinery-hv,ManagedNamespace,order=ord-1" {
 		t.Errorf("%+v", m)
 	}
 	if got := Messages(o, 0, ""); got[0].Event != v1alpha1.EventAwaitingApproval {
