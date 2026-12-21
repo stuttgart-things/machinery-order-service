@@ -415,6 +415,35 @@ type ChangeRequest struct {
 	// the order goes back to the phase the change started from.
 	// +optional
 	Decision *OrderDecision `json:"decision,omitempty"`
+	// Run is when the one-shot resize run applies a VM's new size in the
+	// guest (restart, then grow partition, LVM and filesystems;
+	// docs/adr/0009-change-an-order.md "The VM resize run"). Decided when
+	// the change is asked for; unset for a kind without a run.
+	// +optional
+	Run *ChangeRun `json:"run,omitempty"`
+}
+
+// Reboot modes of a resize run, as the fleet repo's claim-change.py names
+// them.
+const (
+	RebootNow     = "now"
+	RebootEvening = "evening"
+	RebootAt      = "at"
+	RebootNone    = "none"
+)
+
+// ChangeRun is the window of a VM resize run.
+type ChangeRun struct {
+	// Reboot is now (right after the merge), evening (19:00-22:00
+	// Europe/Berlin), at (from notBefore) or none (no run: the VM's owner
+	// restarts it and grows its filesystems).
+	// +kubebuilder:validation:Enum=now;evening;at;none
+	Reboot string `json:"reboot"`
+	// NotBefore and Expires bound the run (UTC); unset with reboot none.
+	// +optional
+	NotBefore *metav1.Time `json:"notBefore,omitempty"`
+	// +optional
+	Expires *metav1.Time `json:"expires,omitempty"`
 }
 
 // Revision is the render of one change attempt. Immutable once written.
@@ -445,6 +474,15 @@ type ChangeStatus struct {
 	// Delivery is the change's pull request.
 	// +optional
 	Delivery *DeliveryStatus `json:"delivery,omitempty"`
+	// Run is the resize run file the change pull request writes, empty
+	// without one.
+	// +optional
+	Run string `json:"run,omitempty"`
+	// RunNote says why the change writes no resize run although the size
+	// changes (reboot none, a name too long, no run template in the
+	// repository).
+	// +optional
+	RunNote string `json:"runNote,omitempty"`
 }
 
 // Change outcomes.

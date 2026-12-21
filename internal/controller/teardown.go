@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -81,6 +82,11 @@ func (r *OrderReconciler) startTeardown(ctx context.Context, o *v1alpha1.Order) 
 	}
 	for _, f := range files {
 		req.Files = append(req.Files, delivery.File{Path: f, Delete: true})
+	}
+	// A resize run of a change (or of claims change) goes with the claim
+	// (claim-deletion.py runs_for); gone already is fine.
+	if run := runOf(o); run != "" && !slices.Contains(files, run) {
+		req.Files = append(req.Files, delivery.File{Path: run, Delete: true})
 	}
 	res, err := r.Git.Open(ctx, req)
 	if err != nil {

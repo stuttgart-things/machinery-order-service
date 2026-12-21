@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -19,6 +20,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/approval"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
+	"github.com/stuttgart-things/machinery-order-service/internal/resizerun"
 )
 
 func (r *OrderReconciler) setChange(o *v1alpha1.Order, status metav1.ConditionStatus, reason, msg string) {
@@ -105,12 +107,19 @@ func (r *OrderReconciler) startChange(ctx context.Context, o *v1alpha1.Order) (c
 	if len(req.Files) == 0 {
 		return failed("the revision changes no file")
 	}
+	runText, err := r.resizeRun(ctx, o, eff, rv, cs, &req)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if cs.Run != "" {
+		paths = append(paths, cs.Run)
+	}
 	conv := intake.ChangeConventionFor(o, paths, changeLines(o, rv))
 	mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	body := conv.Body
+	body := conv.Body + runText
 	if am := c.AutoMerge; am != nil {
 		body += fmt.Sprintf("\n**Auto-merge:** the service merges this pull request once its checks pass "+
 			"(rule `%s` of ManagementCluster %s, asked for by %s). Close it to stop the change.\n",
@@ -304,4 +313,81 @@ func (r *OrderReconciler) followChanging(ctx context.Context, o *v1alpha1.Order)
 	r.setChange(o, metav1.ConditionTrue, "Changed", msg)
 	SetPhaseEvent(o, v1alpha1.PhaseReady, v1alpha1.EventChanged, msg)
 	return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
+}
+
+// resizeRun adds the VM resize run to a change that resizes a VM
+// (docs/adr/0009-change-an-order.md "The VM resize run"): resize-<xr>.yaml
+// next to the claim, rendered from the fleet repo's own run template, so
+// pr-claim-change.yaml renders the same. Without a run (reboot none, no
+// template in the repository, a name too long) the change goes ahead and
+// cs.RunNote says why. It returns the paragraph for the pull request body.
+func (r *OrderReconciler) resizeRun(ctx context.Context, o *v1alpha1.Order, eff *v1alpha1.Rendered, rv *v1alpha1.Revision, cs *v1alpha1.ChangeStatus, req *delivery.Request) (string, error) {
+	run, x := o.Spec.Change.Run, o.Status.XRRef
+	if run == nil || x == nil {
+		return "", nil
+	}
+	source, before := resizerun.Find(eff.Files, x.Name)
+	_, after := resizerun.Find(rv.Rendered.Files, x.Name)
+	if !resizerun.Resized(before, after) {
+		return "", nil
+	}
+	note := func(why string) (string, error) {
+		cs.RunNote = why
+		return fmt.Sprintf("\n**No resize run:** %s. Restart the VM and grow its filesystems by hand once the change is applied.\n", why), nil
+	}
+	if run.Reboot == v1alpha1.RebootNone || run.NotBefore == nil || run.Expires == nil {
+		return note("reboot none was asked for")
+	}
+	if r.Repo == nil {
+		return note("the service reads no repository")
+	}
+	tmpl, ok, err := r.Repo.File(ctx, req.Repository, req.BaseBranch, resizerun.TemplatePath)
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", resizerun.TemplatePath, err)
+	}
+	if !ok {
+		return note(fmt.Sprintf("%s has no %s", req.Repository, resizerun.TemplatePath))
+	}
+	script, ok, err := r.Repo.File(ctx, req.Repository, req.BaseBranch, resizerun.ScriptPath)
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", resizerun.ScriptPath, err)
+	}
+	if !ok {
+		return note(fmt.Sprintf("%s has no %s", req.Repository, resizerun.ScriptPath))
+	}
+	coll, err := resizerun.BaseOSCollection(script)
+	if err != nil {
+		return note(err.Error())
+	}
+	content, err := resizerun.Render(tmpl, coll, after, source, run)
+	if err != nil {
+		return note(err.Error())
+	}
+	p := resizerun.Path(source, x.Name)
+	req.Files = append(req.Files, delivery.File{Path: p, Content: content, Upsert: true})
+	cs.Run = p
+	local := "2006-01-02 15:04 MST"
+	what := "restarts the VM from the Proxmox host, then grows partition, LVM and filesystems"
+	if k := resizerun.Kinds[after.Kind]; !k.HostRestart {
+		what = "grows partition, LVM and filesystems (the provider restarts the VM itself)"
+	}
+	return fmt.Sprintf("\n**Resize run** `%s` (%s): once Flux applied the new size it %s, between %s and %s. "+
+		"A window that passes before the merge reaches the cluster applies nothing in the guest.\n",
+		p, run.Reboot, what, run.NotBefore.In(resizerun.Berlin()).Format(local), run.Expires.In(resizerun.Berlin()).Format(local)), nil
+}
+
+// runOf is the resize run file of an order's VM claim, "" for other kinds.
+func runOf(o *v1alpha1.Order) string {
+	eff, x := o.EffectiveRendered(), o.Status.XRRef
+	if eff == nil || x == nil {
+		return ""
+	}
+	if _, ok := resizerun.Kinds[x.Kind]; !ok {
+		return ""
+	}
+	source, vm := resizerun.Find(eff.Files, x.Name)
+	if vm == nil || strings.TrimSpace(source) == "" {
+		return ""
+	}
+	return resizerun.Path(source, x.Name)
 }

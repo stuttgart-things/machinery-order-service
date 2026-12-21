@@ -1,0 +1,157 @@
+---
+# The run that APPLIES the resize of NativeVsphereVM demo-vs (clusters/labda/vsphere/x-xrs/demo-vs.yaml),
+# written by hack/claim-change.py with request-claim-change. Generated --
+# pr-claim-change.yaml renders it again and refuses any other content.
+#
+# One-shot, on a ScheduledRun: every 10 minutes a tick checks, and does
+# nothing until all of these hold --
+#   * now is between not-before and expires (annotations, UTC)
+#   * Flux has applied the new size to the XR, and every composed resource
+#     but the AnsibleRun is Synced and Ready at its current generation
+#   * the VM reports an IP (and, for a host restart, its Proxmox node and vmid)
+# -- then it creates the AnsibleRun resize-demo-vs-202612211007 (sthings.baseos.resize_vm:
+# no restart, the vSphere provider restarts the VM itself, then grow partition, LVM and filesystems with the order's
+# lvm_*_sizing split, and fail unless
+# the guest shows the new CPU and memory). Once that AnsibleRun exists every
+# later tick stops at that check, so it runs once.
+#
+# After `expires` it runs nothing. The nightly expire-run-once.yaml then
+# deletes this file and the object (the delete-claim path). A resize whose
+# window passed before the merge reached the cluster is NOT applied in the
+# guest: reboot the VM by hand, or ask again.
+apiVersion: resources.stuttgart-things.com/v1alpha1
+kind: ScheduledRun
+metadata:
+  name: resize-demo-vs
+  namespace: default
+  labels:
+    stuttgart-things.com/run-once: "true"
+  annotations:
+    stuttgart-things.com/management-cluster: machinery
+    stuttgart-things.com/source-path: clusters/labda/vsphere/x-xrs/resize-demo-vs.yaml
+    stuttgart-things.com/not-before: "2026-12-21T10:07:00Z"
+    stuttgart-things.com/expires: "2026-12-22T10:07:00Z"
+    stuttgart-things.com/applies: "NativeVsphereVM/default/demo-vs"
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  schedule: "*/10 * * * *"
+  namespace: crossplane-system
+  targetNamespace: crossplane-system
+  targetScope: Namespaced
+  image: alpine/k8s:1.31.0
+  crossplaneProviderConfig: in-cluster
+  concurrencyPolicy: Forbid
+  keepHistory: 3
+  uniqueFields:
+    - metadata.name
+  manifest:
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      name: resize-demo-vs
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          # claim-resize-rbac.yaml: read the VM XRs and what they compose,
+          # create AnsibleRuns.
+          serviceAccountName: claim-resize
+          restartPolicy: Never
+          containers:
+            - name: apply
+              image: alpine/k8s:1.31.0
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+              env:
+                - {name: XR_RESOURCE, value: "nativevspherevms.resources.stuttgart-things.com"}
+                - {name: XR, value: "demo-vs"}
+                - {name: WANT_CPU, value: "4"}
+                - {name: MEM_KEY, value: "ram"}
+                - {name: WANT_MEM, value: "8192"}
+                - {name: WANT_DISK, value: "64"}
+                - {name: NOT_BEFORE, value: "1797847620"}
+                - {name: EXPIRES, value: "1797934020"}
+                - {name: RUN, value: "resize-demo-vs-202612211007"}
+                - {name: REBOOT, value: "none"}
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  now=$(date -u +%s)
+                  if [ "$now" -lt "$NOT_BEFORE" ]; then echo "not yet: starts $(date -u -d "@$NOT_BEFORE")"; exit 0; fi
+                  if [ "$now" -gt "$EXPIRES" ]; then echo "expired $(date -u -d "@$EXPIRES"): nothing to do"; exit 0; fi
+                  if kubectl get ansiblerun -n default "$RUN" >/dev/null 2>&1; then
+                    echo "$RUN exists: the resize was started already"; exit 0
+                  fi
+                  # The claim was deleted before the window ran out (its runs go
+                  # with it, but a tick can come first): nothing left to resize.
+                  xr=$(kubectl get "$XR_RESOURCE" "$XR" -n default -o json --ignore-not-found)
+                  if [ -z "$xr" ]; then echo "$XR is gone: nothing to resize"; exit 0; fi
+                  got=$(echo "$xr" | jq -r --arg m "$MEM_KEY" '"\(.spec.vm.cpu)/\(.spec.vm[$m])/\(.spec.vm.disk)"')
+                  if [ "$got" != "$WANT_CPU/$WANT_MEM/$WANT_DISK" ]; then
+                    echo "XR is at $got, not $WANT_CPU/$WANT_MEM/$WANT_DISK yet (Flux): next tick"; exit 0
+                  fi
+                  for ref in $(echo "$xr" | jq -r '.spec.crossplane.resourceRefs[] | select(.kind != "AnsibleRun")
+                      | "\(.kind | ascii_downcase).\(.apiVersion | split("/")[0])/\(.name)"'); do
+                    if ! kubectl get "$ref" -n default -o json | jq -e '
+                        .metadata.generation as $g
+                        | [.status.conditions[]? | select((.type == "Synced" or .type == "Ready") and .status == "True"
+                            and ((.observedGeneration // $g) == $g))] | length == 2' >/dev/null; then
+                      echo "$ref is not Synced and Ready at its current generation yet: next tick"; exit 0
+                    fi
+                  done
+                  ip=$(echo "$xr" | jq -r '.status.share.ip[0] // empty')
+                  if [ -z "$ip" ]; then echo "the VM reports no IP yet: next tick"; exit 0; fi
+                  # The order's own disk split (lvm_*_sizing in its vars), so the run grows
+                  # into that split -- with resize_vm's defaults (/home 15 %) a dev order
+                  # (/home 40 %) asks xfs to shrink /home and the run fails (claims-chg-vm).
+                  lvm=$(echo "$xr" | jq -r '.spec.ansible.varsFile[]? | select(test("^lvm_[a-z]+_sizing\\+-")) | "    - \(.)"')
+                  node=""; vmid=""; extra=""
+                  if [ "$REBOOT" = host ]; then
+                    # A guest reboot keeps the QEMU process; only a restart from
+                    # the Proxmox host applies pending CPU and memory.
+                    vmid=$(echo "$xr" | jq -r '.status.share.vmId // empty')
+                    mr=$(echo "$xr" | jq -r '.spec.crossplane.resourceRefs[] | select(.kind == "EnvironmentVM")
+                      | "\(.kind | ascii_downcase).\(.apiVersion | split("/")[0])/\(.name)"')
+                    node=$(kubectl get "$mr" -n default -o jsonpath='{.status.atProvider.nodeName}')
+                    if [ -z "$vmid" ] || [ -z "$node" ]; then echo "no Proxmox vmid/node yet: next tick"; exit 0; fi
+                    extra="extraEnvSecretName: proxmox-resize-token"
+                  fi
+                  echo "applying the resize on $ip (restart: $REBOOT ${node:+on $node, vmid $vmid})"
+                  cat <<YAML | kubectl create -f -
+                  apiVersion: resources.stuttgart-things.com/v1alpha1
+                  kind: AnsibleRun
+                  metadata:
+                    name: ${RUN}
+                    namespace: default
+                    labels:
+                      stuttgart-things.com/run-once: "true"
+                      stuttgart-things.com/applies: "${XR}"
+                  spec:
+                    pipelineRunName: ${RUN}
+                    namespace: tekton-ci
+                    gitRepoUrl: https://github.com/stuttgart-things/stage-time.git
+                    ansiblePlaybooks:
+                      - sthings.baseos.resize_vm
+                    # Pinned here, not taken from ansible-run-defaults: resize_vm
+                    # needs a baseos release that has it. A list REPLACES the
+                    # defaults; the play needs nothing but baseos.
+                    ansibleExtraCollections:
+                      - "https://github.com/stuttgart-things/ansible/releases/download/sthings-baseos-26.1114.1534/sthings-baseos-26.1114.1534.tar.gz"
+                    ansibleVarsFile:
+                      - resize_reboot+-${REBOOT}
+                      - proxmox_node+-${node}
+                      - proxmox_vmid+-${vmid}
+                      - resize_expect_vcpus+-${WANT_CPU}
+                      - resize_expect_memory_mb+-${WANT_MEM}
+                  ${lvm}
+                      - ansible_become+-true
+                      - ansible_become_method+-sudo
+                    ansibleVarsInventory:
+                      - 'all+["${ip}"]'
+                    crossplaneObjectName: ${RUN}
+                    crossplaneNamespace: default
+                    crossplaneProviderConfig: in-cluster
+                    ${extra}
+                  YAML

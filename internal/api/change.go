@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,6 +18,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/automerge"
 	"github.com/stuttgart-things/machinery-order-service/internal/change"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
+	"github.com/stuttgart-things/machinery-order-service/internal/resizerun"
 )
 
 // ChangeRequest is the body of POST /api/v1/orders/{id}/change
@@ -35,6 +37,11 @@ type ChangeRequest struct {
 	ResourceVersion string `json:"resourceVersion,omitempty"`
 	// RequestedBy is only taken when auth is off; with auth the login is.
 	RequestedBy string `json:"requestedBy,omitempty"`
+	// Reboot is when a VM's new size is applied in the guest (the resize
+	// run, ADR 0009): now, evening (default, 19:00-22:00 Europe/Berlin),
+	// at (from RebootAt) or none. Ignored for kinds without a run.
+	Reboot   string     `json:"reboot,omitempty"`
+	RebootAt *time.Time `json:"rebootAt,omitempty"`
 }
 
 // MayChange reports whether c may change o: whoever may see it, as for
@@ -92,6 +99,14 @@ func (s *Server) Change(ctx context.Context, c *Caller, id string, req ChangeReq
 	if why := ChangeRefused(o); why != "" {
 		return http.StatusConflict, ErrorResponse{Error: "change refused: " + why}
 	}
+	var run *v1alpha1.ChangeRun
+	if x := o.Status.XRRef; x != nil {
+		if _, ok := resizerun.Kinds[x.Kind]; ok {
+			if run, err = resizerun.Plan(req.Reboot, req.RebootAt, time.Now()); err != nil {
+				return http.StatusBadRequest, ErrorResponse{Error: err.Error()}
+			}
+		}
+	}
 	mc := &v1alpha1.ManagementCluster{}
 	if err := s.Client.Get(ctx, types.NamespacedName{Name: o.Spec.Placement.ManagementCluster}, mc); err != nil {
 		return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
@@ -127,7 +142,7 @@ func (s *Server) Change(ctx context.Context, c *Caller, id string, req ChangeReq
 		return http.StatusBadRequest, ErrorResponse{Error: err.Error()}
 	}
 	now := metav1.Now()
-	o.Spec.Change = &v1alpha1.ChangeRequest{Attempt: attempt, RequestedBy: by, RequestedAt: &now, Reason: req.Reason, Parameters: params}
+	o.Spec.Change = &v1alpha1.ChangeRequest{Attempt: attempt, RequestedBy: by, RequestedAt: &now, Reason: req.Reason, Parameters: params, Run: run}
 	if req.AutoMerge {
 		if by == "" || by != o.Spec.RequestedBy {
 			return http.StatusForbidden, ErrorResponse{Error: fmt.Sprintf(
