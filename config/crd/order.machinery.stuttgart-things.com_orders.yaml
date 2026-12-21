@@ -225,6 +225,35 @@ spec:
                   requestedBy:
                     description: RequestedBy is who asked (user:default/<name>).
                     type: string
+                  run:
+                    description: |-
+                      Run is when the one-shot resize run applies a VM's new size in the
+                      guest (restart, then grow partition, LVM and filesystems;
+                      docs/adr/0009-change-an-order.md "The VM resize run"). Decided when
+                      the change is asked for; unset for a kind without a run.
+                    properties:
+                      expires:
+                        format: date-time
+                        type: string
+                      notBefore:
+                        description: NotBefore and Expires bound the run (UTC); unset
+                          with reboot none.
+                        format: date-time
+                        type: string
+                      reboot:
+                        description: |-
+                          Reboot is now (right after the merge), evening (19:00-22:00
+                          Europe/Berlin), at (from notBefore) or none (no run: the VM's owner
+                          restarts it and grows its filesystems).
+                        enum:
+                        - now
+                        - evening
+                        - at
+                        - none
+                        type: string
+                    required:
+                    - reboot
+                    type: object
                 required:
                 - attempt
                 type: object
@@ -852,6 +881,17 @@ spec:
                     - Withdrawn
                     - Failed
                     - Changed
+                    type: string
+                  run:
+                    description: |-
+                      Run is the resize run file the change pull request writes, empty
+                      without one.
+                    type: string
+                  runNote:
+                    description: |-
+                      RunNote says why the change writes no resize run although the size
+                      changes (reboot none, a name too long, no run template in the
+                      repository).
                     type: string
                 required:
                 - attempt

@@ -44,6 +44,11 @@ type File struct {
 	// kustomization.yaml is touched.
 	Replace    bool
 	BaseSHA256 string
+	// Upsert writes a file whether or not it is on the base branch (a VM
+	// resize run, which an earlier change may have left): an existing file
+	// is overwritten and its kustomization left alone, a new one gets its
+	// entry.
+	Upsert bool
 	// LegacyPath is where this file would have been before the XR kind went
 	// into the file name (#38). The file is taken as well when LegacyPath
 	// exists on the base branch with an object of the same apiVersion group,
@@ -401,6 +406,9 @@ func (g *GitHub) commit(ctx context.Context, owner, repo string, r Request, res 
 			return err
 		}
 		switch {
+		case f.Upsert && exists:
+			entries = append(entries, blob(f.Path, f.Content))
+			continue // its kustomization lists it already
 		case f.Replace && !exists:
 			return &ConflictError{Msg: fmt.Sprintf("%s is not on %s any more", f.Path, r.BaseBranch)}
 		case f.Replace:

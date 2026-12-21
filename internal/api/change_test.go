@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -72,7 +73,10 @@ func TestChange(t *testing.T) {
 	if code, out := change(alice, large); code != 409 || !strings.Contains(out["error"].(string), "only a Ready order") {
 		t.Errorf("before Ready: %d %v", code, out)
 	}
-	setStatus(func(o *v1alpha1.Order) { o.Status.Phase = v1alpha1.PhaseReady })
+	setStatus(func(o *v1alpha1.Order) {
+		o.Status.Phase = v1alpha1.PhaseReady
+		o.Status.XRRef = &v1alpha1.ObjectRef{Kind: "NativeVsphereVM", Name: "ch-vm", Namespace: "default"}
+	})
 	if code, _ := change(dave, large); code != 404 {
 		t.Errorf("a stranger: %d, want 404", code)
 	}
@@ -86,6 +90,17 @@ func TestChange(t *testing.T) {
 		t.Errorf("no parameters: %d %v", code, out)
 	}
 
+	for _, bad := range []map[string]any{
+		{"parameters": map[string]any{"size": "large"}, "reboot": "later"},
+		{"parameters": map[string]any{"size": "large"}, "reboot": "at"},
+		{"parameters": map[string]any{"size": "large"}, "reboot": "at", "rebootAt": time.Now().Add(-time.Hour).Format(time.RFC3339)},
+		{"parameters": map[string]any{"size": "large"}, "reboot": "now", "rebootAt": time.Now().Format(time.RFC3339)},
+	} {
+		if code, out := change(alice, bad); code != 400 {
+			t.Errorf("reboot %v: %d %v", bad, code, out)
+		}
+	}
+
 	// A teammate (owner group) may change it.
 	code, out := change(carol, large)
 	if code != 202 {
@@ -95,6 +110,10 @@ func TestChange(t *testing.T) {
 	ch := spec["change"].(map[string]any)
 	if ch["attempt"] != float64(1) || ch["requestedBy"] != "user:default/carol" || ch["reason"] != "more" {
 		t.Errorf("spec.change %v", ch)
+	}
+	// a VM: the resize run's window, evening by default
+	if run, _ := ch["run"].(map[string]any); run == nil || run["reboot"] != "evening" || run["notBefore"] == nil || run["expires"] == nil {
+		t.Errorf("spec.change.run %v", ch["run"])
 	}
 	revs := spec["revisions"].([]any)
 	rd := revs[0].(map[string]any)["rendered"].(map[string]any)
@@ -113,11 +132,15 @@ func TestChange(t *testing.T) {
 	setStatus(func(o *v1alpha1.Order) {
 		o.Status.Change = &v1alpha1.ChangeStatus{Attempt: 1, Outcome: v1alpha1.ChangeWithdrawn}
 	})
-	code, out = change(alice, map[string]any{"parameters": map[string]any{"size": "medium"}})
+	at := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Minute)
+	code, out = change(alice, map[string]any{"parameters": map[string]any{"size": "medium"}, "reboot": "at", "rebootAt": at.Format(time.RFC3339)})
 	if code != 202 {
 		t.Fatalf("again: %d %v", code, out)
 	}
 	spec = out["spec"].(map[string]any)
+	if run := spec["change"].(map[string]any)["run"].(map[string]any); run["reboot"] != "at" || run["notBefore"] != at.Format(time.RFC3339) {
+		t.Errorf("reboot at: %v", run)
+	}
 	if spec["change"].(map[string]any)["attempt"] != float64(2) || len(spec["revisions"].([]any)) != 2 {
 		t.Errorf("second change %v", spec["change"])
 	}

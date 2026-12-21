@@ -130,6 +130,12 @@ API (`apiRunnable`, every replica).
   approve = `approvedPR`, condition `ChangeApproval`); auto-merge rules with
   `actions: [change]` → `spec.change.autoMerge`, matched against the new
   revision (`mergeJob.rendered`), condition `ChangeAutoMerge`.
+  VM resize run (ADR 0009 addendum 2026-12-21): `internal/resizerun`
+  (`Plan` = window at the API, `spec.change.run`; `Render` fills the fleet
+  repo's `hack/claim-change-run.yaml` + `BASEOS_COLLECTION` read at delivery
+  through `Repo`, byte for byte as `claim-change.py render_run`, golden
+  test in `testdata/`), controller `resizeRun` (`delivery.File.Upsert`,
+  `status.change.run`/`runNote`); teardown deletes `resize-<xr>.yaml` too.
 - `internal/grpcapi` - gRPC API (`api/proto/order/v1`, generated code next to
   the .proto, `GRPC_PORT` 9090) on top of `internal/api`'s `Server`
   (`Identify`, `Create`, `List`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Hub`); no rules of
