@@ -438,5 +438,9 @@ func tags(o *v1alpha1.Order, p v1alpha1.Phase) string {
 	if x := o.Status.XRRef; x != nil && x.Kind != "" {
 		t = append(t, x.Kind)
 	}
+	// key=value like homerun2-git-pitcher's tags: a catcher reads it as
+	// {tag:order}, e.g. homerun2-backstage-catcher's link to the order's
+	// page in Backstage (sthings-backstage#330)
+	t = append(t, "order="+o.Name)
 	return strings.Join(t, ",")
 }
