@@ -1,3 +1,15 @@
+# [0.41.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.40.0...v0.41.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **change:** a VM's disk never shrinks (ADR 0009) ([#120](https://github.com/stuttgart-things/machinery-order-service/issues/120)) ([8338da7](https://github.com/stuttgart-things/machinery-order-service/commit/8338da76bb4e44c6dbbd28c38ea1937706c777aa))
+
+
+### Features
+
+* **notify:** tag every message with order=<id> ([#121](https://github.com/stuttgart-things/machinery-order-service/issues/121)) ([f76811b](https://github.com/stuttgart-things/machinery-order-service/commit/f76811b242ef1eab945f2c3aa289f2ea504d4bf0)), closes [stuttgart-things/sthings-backstage#330](https://github.com/stuttgart-things/sthings-backstage/issues/330) [homerun2-backstage-catcher#6](https://github.com/homerun2-backstage-catcher/issues/6)
+
 # [0.40.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.39.1...v0.40.0) (2026-12-21)
 
 
