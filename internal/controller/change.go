@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -331,9 +332,13 @@ func (r *OrderReconciler) resizeRun(ctx context.Context, o *v1alpha1.Order, eff 
 	if !resizerun.Resized(before, after) {
 		return "", nil
 	}
+	disk := ""
+	if before.Disk == after.Disk && (smaller(after.CPU, before.CPU) || smaller(after.Mem, before.Mem)) {
+		disk = fmt.Sprintf("\n**Disk:** stays %s GB: a disk is never shrunk.\n", after.Disk)
+	}
 	note := func(why string) (string, error) {
 		cs.RunNote = why
-		return fmt.Sprintf("\n**No resize run:** %s. Restart the VM and grow its filesystems by hand once the change is applied.\n", why), nil
+		return disk + fmt.Sprintf("\n**No resize run:** %s. Restart the VM and grow its filesystems by hand once the change is applied.\n", why), nil
 	}
 	if run.Reboot == v1alpha1.RebootNone || run.NotBefore == nil || run.Expires == nil {
 		return note("reboot none was asked for")
@@ -371,7 +376,7 @@ func (r *OrderReconciler) resizeRun(ctx context.Context, o *v1alpha1.Order, eff 
 	if k := resizerun.Kinds[after.Kind]; !k.HostRestart {
 		what = "grows partition, LVM and filesystems (the provider restarts the VM itself)"
 	}
-	return fmt.Sprintf("\n**Resize run** `%s` (%s): once Flux applied the new size it %s, between %s and %s. "+
+	return disk + fmt.Sprintf("\n**Resize run** `%s` (%s): once Flux applied the new size it %s, between %s and %s. "+
 		"A window that passes before the merge reaches the cluster applies nothing in the guest.\n",
 		p, run.Reboot, what, run.NotBefore.In(resizerun.Berlin()).Format(local), run.Expires.In(resizerun.Berlin()).Format(local)), nil
 }
@@ -390,4 +395,11 @@ func runOf(o *v1alpha1.Order) string {
 		return ""
 	}
 	return resizerun.Path(source, x.Name)
+}
+
+// smaller reports whether a is a smaller number than b.
+func smaller(a, b string) bool {
+	x, err1 := strconv.Atoi(a)
+	y, err2 := strconv.Atoi(b)
+	return err1 == nil && err2 == nil && x < y
 }

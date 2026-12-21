@@ -180,3 +180,42 @@ func TestMergeDocument(t *testing.T) {
 		t.Errorf("removal: %v\n%s", err, got)
 	}
 }
+
+// TestMakeNeverShrinksTheDisk: a smaller size keeps the disk git holds
+// (verify-pr refuses a shrinking disk), and a later larger size grows it
+// from there.
+func TestMakeNeverShrinksTheDisk(t *testing.T) {
+	f, o, mc := setup(t, "")
+	disks := map[string]string{"small": "40", "medium": "64", "large": "100"}
+	sized := func(p map[string]any) string {
+		size, _ := p["size"].(string)
+		if size == "" {
+			size = "medium"
+		}
+		return vm("    disk: \"" + disks[size] + "\"\n")(p)
+	}
+	f.AddTemplate("vm", &render.XRType{APIVersion: "resources.stuttgart-things.com/v1alpha1", Kind: "NativeVsphereVM"}, sized)
+	rd, err := intake.Render(context.Background(), f, o, mc, "alice-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Spec.Rendered = rd
+	step := func(attempt int, size, wantCPU, wantDisk string) {
+		t.Helper()
+		p, err := change.Make(context.Background(), f, o, mc, "", map[string]any{"size": size})
+		if err != nil {
+			t.Fatalf("%s: %v", size, err)
+		}
+		got := p.Rendered.Files[0].Content
+		if !strings.Contains(got, "cpu: \""+wantCPU+"\"") && !strings.Contains(got, "cpu: "+wantCPU+"\n") ||
+			!strings.Contains(got, "disk: \""+wantDisk+"\"") {
+			t.Fatalf("%s: want cpu %s disk %s in\n%s", size, wantCPU, wantDisk, got)
+		}
+		o.Spec.Revisions = append(o.Spec.Revisions, v1alpha1.Revision{Attempt: attempt, Rendered: *p.Rendered})
+		o.Status.Revision = attempt
+	}
+	step(1, "small", "2", "64")  // down: the disk stays
+	step(2, "medium", "4", "64") // back up to the disk it has: no conflict
+	step(3, "small", "2", "64")  // down again
+	step(4, "large", "8", "100") // up beyond: grows from git's 64
+}

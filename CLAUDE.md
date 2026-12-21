@@ -55,7 +55,7 @@ API (`apiRunnable`, every replica).
 - `internal/change` - change of an order (ADR 0009, #67): `Make` renders
   twice (current and changed parameters, identity parameters left to the
   login) and three-way merges the difference into the files in git
-  (`MergeDocument`, yaml.v3 nodes); `ConflictError` = 409. API
+  (`MergeDocument`, yaml.v3 nodes; `keepDisk`: a VM's disk never shrinks, git's value counts); `ConflictError` = 409. API
   `internal/api/change.go` (`Change`, drift guard), controller
   `internal/controller/change.go` (`ChangePROpen` → `Changing` → `Ready`,
   branch `change-claim/<xr>`, `Order-Attempt` trailer). `spec.revisions`
