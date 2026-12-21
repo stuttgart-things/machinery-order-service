@@ -138,7 +138,7 @@ type AutoMergeRule struct {
 	// Empty = [order].
 	// +optional
 	// +listType=set
-	// +kubebuilder:validation:MaxItems=2
+	// +kubebuilder:validation:MaxItems=3
 	Actions []AutoMergeAction `json:"actions,omitempty"`
 	// MaxLifetime limits how long an order under the rule lives, e.g. 1h for
 	// throwaway test VMs (#27). The intake records the expiry in
@@ -205,12 +205,14 @@ type LifetimeRule struct {
 
 // AutoMergeAction is what a rule lets the service merge (auto-merge) or
 // its approvers decide (approval).
-// +kubebuilder:validation:Enum=order;teardown
+// +kubebuilder:validation:Enum=order;teardown;change
 type AutoMergeAction string
 
 const (
 	ActionOrder    AutoMergeAction = "order"
 	ActionTeardown AutoMergeAction = "teardown"
+	// ActionChange: a change of an order (docs/adr/0009-change-an-order.md).
+	ActionChange AutoMergeAction = "change"
 )
 
 // Approval says who may approve or reject this cluster's orders (and,
@@ -255,7 +257,7 @@ type ApprovalRule struct {
 	// its meaning.
 	// +optional
 	// +listType=set
-	// +kubebuilder:validation:MaxItems=2
+	// +kubebuilder:validation:MaxItems=3
 	Actions []AutoMergeAction `json:"actions,omitempty"`
 	// SelfApproval lets the rule's approvers approve what is their own as
 	// well: an order they placed or own, and a teardown they asked for or

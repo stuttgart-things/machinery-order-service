@@ -52,8 +52,11 @@ func EnabledFor(mc *v1alpha1.ManagementCluster, action v1alpha1.AutoMergeAction)
 // DisabledFor is the refusal when the cluster has approval rules, but none
 // for the action.
 func DisabledFor(mc string, action v1alpha1.AutoMergeAction) string {
-	if action == v1alpha1.ActionTeardown {
+	switch action {
+	case v1alpha1.ActionTeardown:
 		return fmt.Sprintf("approving teardowns through the API is not enabled for this cluster (no rule of ManagementCluster %s has actions: [teardown]); merge or close the pull request in GitHub", mc)
+	case v1alpha1.ActionChange:
+		return fmt.Sprintf("approving changes through the API is not enabled for this cluster (no rule of ManagementCluster %s has actions: [change]); merge or close the pull request in GitHub", mc)
 	}
 	return Disabled(mc)
 }
@@ -122,8 +125,11 @@ func Owner(o *v1alpha1.Order) string {
 // when it is not theirs: SelfApproval for the order, SelfApprovalTeardown
 // for its teardown.
 func Self(o *v1alpha1.Order, action v1alpha1.AutoMergeAction, by string) string {
-	if action == v1alpha1.ActionTeardown {
+	switch action {
+	case v1alpha1.ActionTeardown:
 		return SelfApprovalTeardown(o, Owner(o), by)
+	case v1alpha1.ActionChange:
+		return SelfApprovalChange(o, Owner(o), by)
 	}
 	return SelfApproval(o, Owner(o), by)
 }
@@ -172,6 +178,24 @@ func SelfApprovalTeardown(o *v1alpha1.Order, owner, by string) string {
 		return "you placed this order: someone else approves its teardown"
 	case owner == by:
 		return "this order is yours (owner " + owner + "): someone else approves its teardown"
+	}
+	return ""
+}
+
+// SelfApprovalChange is SelfApproval for a change of o
+// (docs/adr/0009-change-an-order.md): the orderer and the owner do not
+// approve it, and neither does whoever asked for the change. Rejecting is
+// fine: it withdraws the change.
+func SelfApprovalChange(o *v1alpha1.Order, owner, by string) string {
+	switch {
+	case by == "":
+		return "approving needs a caller identity"
+	case o.Spec.Change != nil && by == o.Spec.Change.RequestedBy:
+		return "you asked for this change: someone else approves it (rejecting withdraws it)"
+	case by == o.Spec.RequestedBy:
+		return "you placed this order: someone else approves its change"
+	case owner == by:
+		return "this order is yours (owner " + owner + "): someone else approves its change"
 	}
 	return ""
 }

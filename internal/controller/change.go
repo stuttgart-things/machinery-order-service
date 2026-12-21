@@ -13,7 +13,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	"sigs.k8s.io/controller-runtime/pkg/log"
+
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
+	"github.com/stuttgart-things/machinery-order-service/internal/approval"
 	"github.com/stuttgart-things/machinery-order-service/internal/delivery"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 )
@@ -103,7 +106,23 @@ func (r *OrderReconciler) startChange(ctx context.Context, o *v1alpha1.Order) (c
 		return failed("the revision changes no file")
 	}
 	conv := intake.ChangeConventionFor(o, paths, changeLines(o, rv))
-	req.Branch, req.Title, req.Body = conv.Branch, conv.Title, conv.Body
+	mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	body := conv.Body
+	if am := c.AutoMerge; am != nil {
+		body += fmt.Sprintf("\n**Auto-merge:** the service merges this pull request once its checks pass "+
+			"(rule `%s` of ManagementCluster %s, asked for by %s). Close it to stop the change.\n",
+			am.Rule, mc.Name, c.RequestedBy)
+	}
+	approvable := approval.EnabledFor(mc, v1alpha1.ActionChange)
+	if approvable {
+		body += fmt.Sprintf("\n**Approval:** approve or reject the change of order `%s` through machinery-order-service "+
+			"(rules of ManagementCluster %s with `actions: [change]`); the service then merges or closes this pull request. Merging or closing it here works as well.\n",
+			o.Name, mc.Name)
+	}
+	req.Branch, req.Title, req.Body = conv.Branch, conv.Title, body
 	res, err := r.Git.Open(ctx, req)
 	if err != nil {
 		var ce *delivery.ConflictError
@@ -117,15 +136,23 @@ func (r *OrderReconciler) startChange(ctx context.Context, o *v1alpha1.Order) (c
 		PullRequest: &v1alpha1.PullRequest{Number: res.PRNumber, URL: res.PRURL, State: "open"},
 	}
 	o.Status.Change = cs
+	// a decision or merge on an earlier attempt says nothing about this one
+	meta.RemoveStatusCondition(&o.Status.Conditions, ConditionChangeApproval)
+	meta.RemoveStatusCondition(&o.Status.Conditions, ConditionChangeAutoMerge)
 	msg := "change pull request " + res.PRURL
 	r.setChange(o, metav1.ConditionUnknown, "PROpen", msg)
-	SetPhase(o, v1alpha1.PhaseChangePROpen, msg)
+	if approvable && c.AutoMerge == nil {
+		SetPhaseEvent(o, v1alpha1.PhaseChangePROpen, v1alpha1.EventChangeAwaitingApproval, msg+"; awaiting approval")
+	} else {
+		SetPhase(o, v1alpha1.PhaseChangePROpen, msg)
+	}
 	return ctrl.Result{RequeueAfter: r.PRPoll}, nil
 }
 
 // changeBack ends the change without a merge and returns the order to the
-// phase it came from.
-func changeBack(o *v1alpha1.Order, outcome, reason, msg string, r *OrderReconciler) {
+// phase it came from, with event (EventChangeWithdrawn or
+// EventChangeRejected) on that entry.
+func changeBack(o *v1alpha1.Order, outcome, reason, event, msg string, r *OrderReconciler) {
 	cs := o.Status.Change
 	from := v1alpha1.PhaseReady
 	if cs != nil {
@@ -135,7 +162,7 @@ func changeBack(o *v1alpha1.Order, outcome, reason, msg string, r *OrderReconcil
 		}
 	}
 	r.setChange(o, metav1.ConditionFalse, reason, msg)
-	SetPhase(o, from, msg)
+	SetPhaseEvent(o, from, event, msg)
 }
 
 // followChangePR follows the open change pull request: merged moves on to
@@ -145,7 +172,7 @@ func (r *OrderReconciler) followChangePR(ctx context.Context, o *v1alpha1.Order)
 	if cs == nil || cs.Delivery == nil || cs.Delivery.PullRequest == nil {
 		// Lost track (status edited): the change cannot be reopened blindly,
 		// a branch may hold it. Back to where it came from; a person asks again.
-		changeBack(o, v1alpha1.ChangeFailed, "Lost", "change pull request unknown; request the change again", r)
+		changeBack(o, v1alpha1.ChangeFailed, "Lost", v1alpha1.EventChangeWithdrawn, "change pull request unknown; request the change again", r)
 		return ctrl.Result{}, nil
 	}
 	d := cs.Delivery
@@ -165,11 +192,65 @@ func (r *OrderReconciler) followChangePR(ctx context.Context, o *v1alpha1.Order)
 		return ctrl.Result{}, nil
 	case "closed":
 		r.deleteBranch(ctx, d)
-		changeBack(o, v1alpha1.ChangeWithdrawn, "Withdrawn", "change withdrawn: pull request closed without a merge", r)
+		changeBack(o, v1alpha1.ChangeWithdrawn, "Withdrawn", v1alpha1.EventChangeWithdrawn, "change withdrawn: pull request closed without a merge", r)
 		return ctrl.Result{}, nil
 	}
+	c := o.Spec.Change
+	if c != nil && c.Decision != nil && c.Attempt == cs.Attempt {
+		return r.changeDecided(ctx, o, pr)
+	}
+	if c != nil && c.AutoMerge != nil && c.Attempt == cs.Attempt {
+		return r.autoMerge(ctx, o, pr, mergeJob{
+			d: d, rule: c.AutoMerge.Rule, action: v1alpha1.ActionChange, rendered: revisionRendered(o, cs.Attempt),
+			condition: ConditionChangeAutoMerge, opened: v1alpha1.PhaseChangePROpen, what: "change pull request",
+		})
+	}
 	o.Status.Message = "change pull request " + d.PullRequest.URL + "; a human merges"
+	if mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster); err == nil && approval.EnabledFor(mc, v1alpha1.ActionChange) {
+		o.Status.Message = "change pull request " + d.PullRequest.URL + "; awaiting approval (or a human merges or closes it)"
+	}
 	return ctrl.Result{RequeueAfter: r.PRPoll}, nil
+}
+
+// revisionRendered is the render of change attempt n, nil without one.
+func revisionRendered(o *v1alpha1.Order, n int) *v1alpha1.Rendered {
+	if rv := o.RevisionFor(n); rv != nil {
+		return &rv.Rendered
+	}
+	return nil
+}
+
+// changeDecided acts on spec.change.decision while the change pull request
+// is open: a rejection closes it and the order goes back to where the
+// change started, an approval merges it once its checks pass.
+func (r *OrderReconciler) changeDecided(ctx context.Context, o *v1alpha1.Order, pr *delivery.PRState) (ctrl.Result, error) {
+	dec, cs := o.Spec.Change.Decision, o.Status.Change
+	d := cs.Delivery
+	if dec.Decision == v1alpha1.DecisionRejected {
+		body := fmt.Sprintf("**Rejected** by `%s` through machinery-order-service: %s\n\nThe change pull request is closed; order `%s` stays as it is.\n",
+			dec.By, dec.Comment, o.Name)
+		if err := r.Git.Comment(ctx, d.Repository, d.PullRequest.Number, body); err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.Git.Close(ctx, d.Repository, d.PullRequest.Number, d.Branch); err != nil {
+			return ctrl.Result{}, fmt.Errorf("closing the change pull request: %w", err)
+		}
+		d.PullRequest.State = "closed"
+		msg := decisionText("change rejected", dec)
+		meta.SetStatusCondition(&o.Status.Conditions, metav1.Condition{
+			Type: ConditionChangeApproval, Status: metav1.ConditionFalse, Reason: "Rejected", Message: msg, ObservedGeneration: o.Generation,
+		})
+		changeBack(o, v1alpha1.ChangeWithdrawn, "Rejected", v1alpha1.EventChangeRejected, msg+"; change pull request closed", r)
+		log.FromContext(ctx).Info("change rejected", "order", o.Name, "by", dec.By, "pr", d.PullRequest.URL)
+		return ctrl.Result{}, nil
+	}
+	return r.approvedPR(ctx, o, pr, approvedJob{
+		dec: dec, action: v1alpha1.ActionChange, event: v1alpha1.EventChangeApproved,
+		merge: mergeJob{d: d, condition: ConditionChangeApproval, opened: v1alpha1.PhaseChangePROpen, what: "change pull request", label: "approval",
+			rendered: revisionRendered(o, cs.Attempt)},
+		verb: "change approved", after: "change merged after approval",
+		effect: "The service merges this pull request once its checks pass; Flux then applies the change in place.",
+	})
 }
 
 // followChanging waits until Flux applied the change and machinery reports
@@ -221,6 +302,6 @@ func (r *OrderReconciler) followChanging(ctx context.Context, o *v1alpha1.Order)
 	o.Status.Change.Outcome = v1alpha1.ChangeChanged
 	msg := fmt.Sprintf("changed: %s %s is Ready", x.Kind, x.Name)
 	r.setChange(o, metav1.ConditionTrue, "Changed", msg)
-	SetPhase(o, v1alpha1.PhaseReady, msg)
+	SetPhaseEvent(o, v1alpha1.PhaseReady, v1alpha1.EventChanged, msg)
 	return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
 }

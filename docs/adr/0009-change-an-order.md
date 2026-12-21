@@ -121,3 +121,11 @@ Refinements found while implementing step 3, without changing the decision:
 - **Each change attempt is its own delivery:** the commit carries `Order-Attempt: change-<n>` next to `Order-Id`, so `Open` does not take an earlier attempt's merged pull request on the same `change-claim/<xr>` branch for this one.
 - The drift guard runs twice: at the request (`GET` of the files on the base branch, 409) and at the delivery (`Replace` with the SHA-256 of the file the order last wrote).
 - First slice (this PR): CRD (`spec.change`, `spec.revisions`, `status.change`, `status.revision`, phases `ChangePROpen`/`Changing`), `POST /api/v1/orders/{id}/change`, controller phases, timeline in the UI. Still to come: rules with `actions: [change]` (auto-merge, approval), notifications, gRPC `ChangeOrder`, the UI form, the VM resize run, clients.
+
+## Addendum: rules and notifications (2026-12-20)
+
+- `spec.change.autoMerge` (rule name, no `expiresAt`: a change does not move the order's lifetime) and `spec.change.decision` (immutable within an attempt, like the teardown's; only an approval may be followed by a rejection). A new attempt is a new `spec.change`, so it starts without the old decision.
+- The auto-merge rule is matched against the parameters of the new revision (`automerge.Params` of the second render), so a rule limited to `size: [small, medium]` does not auto-merge a resize to `large`.
+- One more event besides those above: `ChangeWithdrawn` (severity `info`) when the change pull request is closed without a merge or lost; the order is back where the change started and nothing changed. The `Changing` phase is not announced; `Changed` carries the usage text like `Ready`.
+- The "waits for approval" inbox message of a change is done once that attempt left `ChangePROpen` or has a decision (#113).
+- Found on the way: a cluster whose approval rules are all for teardowns or changes no longer marks a new order's pull request as awaiting approval (the order endpoints answered 403 for it anyway). The order's own approval wait now asks `approval.EnabledFor(mc, order)`.

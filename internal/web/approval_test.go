@@ -110,3 +110,41 @@ func TestApproveTeardownButtons(t *testing.T) {
 		t.Errorf("bob asked for the teardown: reject (withdraw) only\n%s", own)
 	}
 }
+
+// TestApproveChangeButtons: in ChangePROpen the page offers the change's
+// approval (#67) to an approver under a change rule.
+func TestApproveChangeButtons(t *testing.T) {
+	iss := authtest.NewIssuer(t)
+	a, err := auth.New(auth.Config{Issuer: iss.URL(), Audiences: []string{"x"}, CAFile: iss.CAFile, TrustForwardedUser: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := order("ord-c", "user:default/bob", v1alpha1.PhaseChangePROpen)
+	o.Spec.Rendered.Parameters = &runtime.RawExtension{Raw: []byte(`{"owner":"group:default/platform"}`)}
+	o.Spec.Change = &v1alpha1.ChangeRequest{Attempt: 1, RequestedBy: "user:default/bob", Reason: "more cpu"}
+	o.Status.Change = &v1alpha1.ChangeStatus{Attempt: 1, Delivery: &v1alpha1.DeliveryStatus{
+		CommitSHA: "def456", PullRequest: &v1alpha1.PullRequest{Number: 3, URL: "https://github.com/o/r/pull/3", State: "open"},
+	}}
+	mc := &v1alpha1.ManagementCluster{ObjectMeta: metav1.ObjectMeta{Name: "machinery"}, Spec: v1alpha1.ManagementClusterSpec{
+		Approval: &v1alpha1.Approval{Rules: []v1alpha1.ApprovalRule{{
+			Name: "changes", Groups: []string{"group:default/platform"}, Actions: []v1alpha1.AutoMergeAction{v1alpha1.ActionChange},
+		}}},
+	}}
+	h, _ := handler(t, a, o, mc)
+
+	claims := iss.Claims("x")
+	claims["preferred_username"] = "pe"
+	claims[auth.ZitadelRolesClaim] = map[string]any{"backstage-team-platform": map[string]any{}}
+	pe := map[string]string{"Authorization": "Bearer " + iss.Sign(t, claims)}
+	bob := map[string]string{"X-Forwarded-User": "bob@sthings.example"}
+
+	_, body := get(t, h, "/orders/ui/orders/ord-c", pe)
+	if !strings.Contains(body, "Change approval") || !strings.Contains(body, "Approve change") || !strings.Contains(body, "Change reason") ||
+		!strings.Contains(body, "pull/3") {
+		t.Fatalf("the approver sees no change approval:\n%s", body)
+	}
+	_, own := get(t, h, "/orders/ui/orders/ord-c", bob)
+	if strings.Contains(own, "ord-c/approve") || !strings.Contains(own, "ord-c/reject") {
+		t.Errorf("bob asked for the change: reject (withdraw) only\n%s", own)
+	}
+}

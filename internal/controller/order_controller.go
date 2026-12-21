@@ -74,6 +74,10 @@ const (
 	// ConditionChange: where the latest change stands (spec.change,
 	// docs/adr/0009-change-an-order.md).
 	ConditionChange = "Change"
+	// ConditionChangeAutoMerge: the service's own merge of the change PR.
+	ConditionChangeAutoMerge = "ChangeAutoMerge"
+	// ConditionChangeApproval: an approved change PR (ADR 0007, ADR 0009).
+	ConditionChangeApproval = "ChangeApproval"
 	// ConditionTeardownAutoMerge: the service's own merge of the teardown PR.
 	ConditionTeardownAutoMerge = "TeardownAutoMerge"
 	// ConditionApproval: where an approval or rejection through the API
@@ -540,8 +544,11 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		}
 		body += "). Then the service asks for its teardown.\n"
 	}
-	awaiting := approval.Enabled(mc) && o.Spec.AutoMerge == nil
-	if approval.Enabled(mc) {
+	// only rules for orders: a cluster that approves only teardowns or
+	// changes lets a human merge the order's pull request
+	approvable := approval.EnabledFor(mc, v1alpha1.ActionOrder)
+	awaiting := approvable && o.Spec.AutoMerge == nil
+	if approvable {
 		body += fmt.Sprintf("\n\n**Approval:** approve or reject order `%s` through machinery-order-service "+
 			"(rules of ManagementCluster %s); the service then merges or closes this pull request. Merging or closing it here works as well.\n",
 			o.Name, mc.Name)
@@ -650,6 +657,9 @@ type mergeJob struct {
 	what string
 	// label names the merge in status.message; empty = "auto-merge".
 	label string
+	// rendered is what the rule must still cover; nil = the order as it is
+	// in git (EffectiveRendered). A change's merge checks its revision.
+	rendered *v1alpha1.Rendered
 }
 
 // notes returns how a merge job records its state: set in the condition
@@ -692,7 +702,11 @@ func (r *OrderReconciler) autoMerge(ctx context.Context, o *v1alpha1.Order, pr *
 		note(fmt.Sprintf("stopped, rule %s no longer allows %ss; a human merges", rule.Name, job.action))
 		return wait, nil
 	}
-	if ok, why := automerge.Covers(*rule, o.Spec.Template, automerge.Params(o.EffectiveRendered())); !ok {
+	rd := job.rendered
+	if rd == nil {
+		rd = o.EffectiveRendered()
+	}
+	if ok, why := automerge.Covers(*rule, o.Spec.Template, automerge.Params(rd)); !ok {
 		set(metav1.ConditionFalse, "RuleGone", fmt.Sprintf("rule %s no longer covers the order (%s); a human merges", rule.Name, why))
 		note(fmt.Sprintf("stopped, rule %s no longer covers the order (%s); a human merges", rule.Name, why))
 		return wait, nil

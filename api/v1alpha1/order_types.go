@@ -163,6 +163,7 @@ type Placement struct {
 // +kubebuilder:validation:XValidation:rule="has(self.lifetime) == has(oldSelf.lifetime) && (!has(self.lifetime) || (self.lifetime.requested == oldSelf.lifetime.requested && self.lifetime.expiresAt >= oldSelf.lifetime.expiresAt && has(self.lifetime.limit) == has(oldSelf.lifetime.limit) && (!has(self.lifetime.limit) || self.lifetime.limit == oldSelf.lifetime.limit)))",message="lifetime is fixed at intake; an extension only moves expiresAt later, up to limit"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.decision) || (has(self.decision) && (self.decision == oldSelf.decision || (oldSelf.decision.decision == 'Approved' && self.decision.decision == 'Rejected')))",message="decision is immutable once set; only an approval may be followed by a rejection"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.teardown) || !has(oldSelf.teardown.decision) || (has(self.teardown) && (self.teardown.attempt != oldSelf.teardown.attempt || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision || (oldSelf.teardown.decision.decision == 'Approved' && self.teardown.decision.decision == 'Rejected')))))",message="teardown.decision is immutable once set within an attempt; only an approval may be followed by a rejection"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.change) || !has(oldSelf.change.decision) || (has(self.change) && (self.change.attempt != oldSelf.change.attempt || (has(self.change.decision) && (self.change.decision == oldSelf.change.decision || (oldSelf.change.decision.decision == 'Approved' && self.change.decision.decision == 'Rejected')))))",message="change.decision is immutable once set within an attempt; only an approval may be followed by a rejection"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.revisions) || (has(self.revisions) && size(self.revisions) >= size(oldSelf.revisions))",message="revisions are only appended"
 type OrderSpec struct {
 	// Template is the claim-machinery-api ClaimTemplate to render.
@@ -402,6 +403,18 @@ type ChangeRequest struct {
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:validation:Type=object
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
+	// AutoMerge names the rule that allowed the service to merge the change
+	// pull request itself (a rule with actions: [change]). Unset: a human
+	// or an approver decides.
+	// +optional
+	AutoMerge *OrderAutoMerge `json:"autoMerge,omitempty"`
+	// Decision is an approval or rejection of this attempt's change pull
+	// request through the API while it is open (POST
+	// /api/v1/orders/{id}/approve|reject in ChangePROpen). Approved: the
+	// service merges it once its checks pass; Rejected: it closes it and
+	// the order goes back to the phase the change started from.
+	// +optional
+	Decision *OrderDecision `json:"decision,omitempty"`
 }
 
 // Revision is the render of one change attempt. Immutable once written.
@@ -784,6 +797,21 @@ const (
 	// EventTeardownRejected: someone rejected the teardown (the entry of
 	// the phase the order goes back to).
 	EventTeardownRejected = "TeardownRejected"
+	// EventChangeAwaitingApproval: the ChangePROpen entry of an order whose
+	// cluster has an approval rule for changes (docs/adr/0009-change-an-order.md).
+	EventChangeAwaitingApproval = "ChangeAwaitingApproval"
+	// EventChangeApproved: someone approved the change (a note in
+	// ChangePROpen).
+	EventChangeApproved = "ChangeApproved"
+	// EventChangeRejected: someone rejected the change (the entry of the
+	// phase the order goes back to).
+	EventChangeRejected = "ChangeRejected"
+	// EventChanged: the change is applied and the XR is ready again (the
+	// Ready entry after Changing).
+	EventChanged = "Changed"
+	// EventChangeWithdrawn: the change pull request was closed without a
+	// merge, or lost; the order is back where the change started.
+	EventChangeWithdrawn = "ChangeWithdrawn"
 	// EventExpiryWarning: the order runs out soon (a note, #30).
 	EventExpiryWarning = "ExpiryWarning"
 	// EventExtended: someone extended the order's lifetime (a note).
@@ -805,7 +833,7 @@ type PhaseTransition struct {
 	// Event names what happened beyond the phase (AwaitingApproval,
 	// Approved, Rejected, and the same for teardowns), so notifications can
 	// tell them apart.
-	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected;TeardownAwaitingApproval;TeardownApproved;TeardownRejected;ExpiryWarning;Extended;ExpiryWithdrawn;ExpiryReminder
+	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected;TeardownAwaitingApproval;TeardownApproved;TeardownRejected;ChangeAwaitingApproval;ChangeApproved;ChangeRejected;Changed;ChangeWithdrawn;ExpiryWarning;Extended;ExpiryWithdrawn;ExpiryReminder
 	// +optional
 	Event string `json:"event,omitempty"`
 }
