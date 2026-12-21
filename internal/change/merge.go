@@ -75,6 +75,11 @@ func MergeDocument(eff, before, after string) (string, error) {
 			return "", fmt.Errorf("%s: %w", pathString(ed.path), err)
 		}
 	}
+	return encode(e)
+}
+
+// encode writes a document node the way MergeDocument does.
+func encode(e *yaml.Node) (string, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)

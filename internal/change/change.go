@@ -13,14 +13,17 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/layout"
+	"github.com/stuttgart-things/machinery-order-service/internal/resizerun"
 )
 
 // ConflictError: the change cannot be applied to what is in git (409).
@@ -283,6 +286,13 @@ func mergeFile(path, eff, before, after string) (string, error) {
 		return "", &ConflictError{Msg: fmt.Sprintf("%s: the change adds or removes documents; that is a new order", path)}
 	}
 	for i := range ed {
+		if _, ok := resizerun.Kinds[ad[i].Kind]; ok {
+			b, a, err := keepDisk(ed[i].Content, bd[i].Content, ad[i].Content)
+			if err != nil {
+				return "", fmt.Errorf("%s, %s %s: %w", path, ad[i].Kind, ad[i].Name, err)
+			}
+			bd[i].Content, ad[i].Content = b, a
+		}
 		if bd[i].Content == ad[i].Content {
 			continue
 		}
@@ -293,4 +303,53 @@ func mergeFile(path, eff, before, after string) (string, error) {
 		ed[i].Content = merged
 	}
 	return layout.File{Path: path, Documents: ed}.Content(), nil
+}
+
+// keepDisk adjusts the two renders of a VM so that the change never
+// shrinks its disk: neither provider can shrink a disk, and the fleet
+// repo's verify-pr refuses it (claim-change.py set-size keeps the larger
+// disk the same way). The disk in git (eff) counts, not the render of the
+// current size: an earlier downsize may have kept a larger disk there.
+// New size's disk at most git's: the disk is left as it is. Larger: it
+// grows from what git holds.
+func keepDisk(eff, before, after string) (string, string, error) {
+	path := []step{{key: "spec"}, {key: "vm"}, {key: "disk"}}
+	disk := func(doc string) (*yaml.Node, *yaml.Node, int, bool, error) {
+		root, err := parse(doc)
+		if err != nil {
+			return nil, nil, 0, false, err
+		}
+		n, ok := lookup(root, path)
+		if !ok || n.Kind != yaml.ScalarNode {
+			return root, nil, 0, false, nil
+		}
+		v, err := strconv.Atoi(n.Value)
+		return root, n, v, err == nil, nil
+	}
+	_, en, ev, eok, err := disk(eff)
+	if err != nil {
+		return "", "", err
+	}
+	b, bn, bv, bok, err := disk(before)
+	if err != nil {
+		return "", "", err
+	}
+	a, an, av, aok, err := disk(after)
+	if err != nil {
+		return "", "", err
+	}
+	if !eok || !bok || !aok || bv == ev && av >= bv {
+		return before, after, nil
+	}
+	if av <= ev {
+		if av == bv {
+			return before, after, nil
+		}
+		an.Value, an.Tag, an.Style = bn.Value, bn.Tag, bn.Style
+		out, err := encode(a)
+		return before, out, err
+	}
+	bn.Value, bn.Tag, bn.Style = en.Value, en.Tag, en.Style
+	out, err := encode(b)
+	return out, after, err
 }
