@@ -26,6 +26,7 @@ jobs:
       - name: Dagger lint
         uses: dagger/dagger-for-github@v8.4.1
         with:
+          version: "0.21.12"
           module: ./.dagger
           call: lint --src . export --path=/tmp/lint-report.txt --progress plain
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
@@ -33,6 +34,7 @@ jobs:
       - name: Dagger build-and-test (unit + envtest)
         uses: dagger/dagger-for-github@v8.4.1
         with:
+          version: "0.21.12"
           module: ./.dagger
           call: build-and-test --src . --progress plain
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
