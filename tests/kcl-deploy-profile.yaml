@@ -5,6 +5,8 @@ config.image: ghcr.io/stuttgart-things/machinery-order-service:latest
 config.namespace: machinery-order-service
 config.claimApiUrl: http://claim-machinery-api.claim-machinery.svc.cluster.local:8080
 config.basePath: /orders
+config.prPollInterval: 1m
+config.livePollInterval: 30s
 config.httpRouteEnabled: true
 config.httpRouteParentRefName: sthings-gateway
 config.httpRouteParentRefNamespace: default

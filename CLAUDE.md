@@ -214,7 +214,9 @@ API (`apiRunnable`, every replica).
 - `.dagger/`: lint (findings fail CI, #97), build, build-and-test (setup-envtest in the container),
   build-image (ko, `.ko.yaml`), scan-image (Trivy). Image base: distroless
   static; version via `internal/version` ldflags.
-- Workflows: `build-test` (Dagger), `build-scan-image` and `release` (shared
+- Workflows: `build-test` (Dagger), `render-deployment` (both KCL profiles,
+  `tests/check-rendered-deployment.py`; a new `*PollInterval` option belongs in
+  the example profile, so it is checked), `build-scan-image` and `release` (shared
   templates in stuttgart-things/github-workflow-templates; release pushes the
   kustomize base pinned with `config.image`).
 
