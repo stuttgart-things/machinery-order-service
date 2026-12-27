@@ -18,6 +18,8 @@ _homerunUrl = option("config.homerunUrl")
 _publicUrl = option("config.publicUrl")
 _logFormat = option("config.logFormat")
 _debug = option("config.debug")
+_prPollInterval = option("config.prPollInterval")
+_livePollInterval = option("config.livePollInterval")
 _readyPollInterval = option("config.readyPollInterval")
 _installCRDs = option("config.installCRDs")
 _ingressEnabled = option("config.ingressEnabled")
@@ -69,6 +71,10 @@ config: schema.MachineryOrderService = schema.MachineryOrderService {
         logFormat = _logFormat
     if _debug:
         debug = _b(_debug)
+    if _prPollInterval:
+        prPollInterval = _prPollInterval
+    if _livePollInterval:
+        livePollInterval = _livePollInterval
     if _readyPollInterval:
         readyPollInterval = _readyPollInterval
     if _installCRDs != None:
