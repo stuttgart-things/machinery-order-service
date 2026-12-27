@@ -1,3 +1,10 @@
+# [0.42.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.41.0...v0.42.0) (2026-12-27)
+
+
+### Features
+
+* **controller:** poll a Ready order faster for 10 minutes, READY_POLL_INTERVAL ([#126](https://github.com/stuttgart-things/machinery-order-service/issues/126)) ([8ca4a01](https://github.com/stuttgart-things/machinery-order-service/commit/8ca4a010d8f1afa32f00c05f7a551f6718b6705c)), closes [#125](https://github.com/stuttgart-things/machinery-order-service/issues/125)
+
 # [0.41.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.40.0...v0.41.0) (2026-12-21)
 
 
