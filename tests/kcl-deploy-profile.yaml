@@ -7,6 +7,7 @@ config.claimApiUrl: http://claim-machinery-api.claim-machinery.svc.cluster.local
 config.basePath: /orders
 config.prPollInterval: 1m
 config.livePollInterval: 30s
+config.readyPollInterval: 5m
 config.httpRouteEnabled: true
 config.httpRouteParentRefName: sthings-gateway
 config.httpRouteParentRefNamespace: default

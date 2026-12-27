@@ -20,6 +20,7 @@ _logFormat = option("config.logFormat")
 _debug = option("config.debug")
 _prPollInterval = option("config.prPollInterval")
 _livePollInterval = option("config.livePollInterval")
+_readyPollInterval = option("config.readyPollInterval")
 _installCRDs = option("config.installCRDs")
 _ingressEnabled = option("config.ingressEnabled")
 _ingressHost = option("config.ingressHost")
@@ -74,6 +75,8 @@ config: schema.MachineryOrderService = schema.MachineryOrderService {
         prPollInterval = _prPollInterval
     if _livePollInterval:
         livePollInterval = _livePollInterval
+    if _readyPollInterval:
+        readyPollInterval = _readyPollInterval
     if _installCRDs != None:
         installCRDs = _b(_installCRDs)
     if _ingressEnabled:

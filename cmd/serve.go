@@ -198,6 +198,10 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	readyPoll, err := envDuration("READY_POLL_INTERVAL", 5*time.Minute)
+	if err != nil {
+		return err
+	}
 
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -231,7 +235,7 @@ func serve(ctx context.Context) error {
 	if err := (&controller.OrderReconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
 		Renderer: renderer, Git: git, Repo: git, Machinery: dialer, Namespace: ns,
-		PRPoll: prPoll, LivePoll: livePoll,
+		PRPoll: prPoll, LivePoll: livePoll, ReadyPoll: readyPoll,
 		// #72: per cluster spec.notifications.homerun, else this one
 		Notify:    notify.HTTP{},
 		Homerun:   notify.Target{URL: os.Getenv("HOMERUN_URL"), Token: strings.TrimSpace(os.Getenv("HOMERUN_AUTH_TOKEN"))},

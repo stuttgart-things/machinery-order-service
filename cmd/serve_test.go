@@ -142,7 +142,7 @@ func TestServe(t *testing.T) {
 		"KUBECONFIG": kcPath, "ORDER_NAMESPACE": "default", "PORT": port, "GRPC_PORT": grpcPort, "METRICS_ADDR": "0", "PROBE_ADDR": "0",
 		"CLAIM_API_URL": claimAPI.URL, "GITHUB_API_URL": gh.URL, "GITHUB_TOKEN": "t",
 		"GITHUB_APP_ID": "", "GITHUB_APP_INSTALLATION_ID": "", "GITHUB_APP_PRIVATE_KEY_FILE": "", "AUTH_OIDC_ISSUER": "",
-		"PR_POLL_INTERVAL": "200ms", "LIVE_POLL_INTERVAL": "200ms", "BASE_PATH": "/orders",
+		"PR_POLL_INTERVAL": "200ms", "LIVE_POLL_INTERVAL": "200ms", "READY_POLL_INTERVAL": "200ms", "BASE_PATH": "/orders",
 	} {
 		t.Setenv(k, v)
 	}

@@ -239,13 +239,22 @@ func Runtime(o *v1alpha1.Order, mc *v1alpha1.ManagementCluster) string {
 	return b.String()
 }
 
-// readySince is when the order last became Ready, "" if never.
+// readySince is ReadySince as text, "" if never.
+func readySince(o *v1alpha1.Order) string {
+	t := ReadySince(o)
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// ReadySince is when the order last became Ready, the zero time if never.
 //
 // That is when the resource became Ready, not the latest Ready entry:
 // notes within Ready (an extension, the owner) and a return to Ready from a
 // pull request that was closed without touching the resource (a withdrawn
 // or rejected teardown, a rejected change) do not restart it (#117).
-func readySince(o *v1alpha1.Order) string {
+func ReadySince(o *v1alpha1.Order) time.Time {
 	h := o.Status.History
 	for i := len(h) - 1; i >= 0; i-- {
 		if h[i].Phase != v1alpha1.PhaseReady {
@@ -257,15 +266,15 @@ func readySince(o *v1alpha1.Order) string {
 				continue
 			}
 		}
-		return h[i].Time.UTC().Format(time.RFC3339)
+		return h[i].Time.Time
 	}
 	// Only returns: the earliest Ready entry.
 	for _, e := range h {
 		if e.Phase == v1alpha1.PhaseReady {
-			return e.Time.UTC().Format(time.RFC3339)
+			return e.Time.Time
 		}
 	}
-	return ""
+	return time.Time{}
 }
 
 // limited stops a template that writes without end.
