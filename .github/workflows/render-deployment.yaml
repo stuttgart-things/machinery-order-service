@@ -1,0 +1,39 @@
+name: Render deployment
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Without this the KCL module is first rendered by the release, after the
+  # merge. Same Dagger KCL module as `task render`: keep the version equal to
+  # DAGGER_KCL_MODULE in Taskfile.yaml.
+  render-deployment:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - tests/kcl-deploy-profile.yaml
+          - tests/kcl-release-profile.yaml
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Render ${{ matrix.profile }}
+        uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: "0.21.12"
+          module: github.com/stuttgart-things/dagger/kcl@v0.139.0
+          call: run --source ./deployment --parameters-file ./${{ matrix.profile }} --progress plain export --path=/tmp/rendered.yaml
+          cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
+
+      - name: Check the manifests
+        run: python3 tests/check-rendered-deployment.py ${{ matrix.profile }} /tmp/rendered.yaml
