@@ -313,7 +313,7 @@ func (r *OrderReconciler) followChanging(ctx context.Context, o *v1alpha1.Order)
 	msg := fmt.Sprintf("changed: %s %s is Ready", x.Kind, x.Name)
 	r.setChange(o, metav1.ConditionTrue, "Changed", msg)
 	SetPhaseEvent(o, v1alpha1.PhaseReady, v1alpha1.EventChanged, msg)
-	return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
+	return ctrl.Result{RequeueAfter: r.readyPoll(o)}, nil
 }
 
 // resizeRun adds the VM resize run to a change that resizes a VM

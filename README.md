@@ -432,6 +432,7 @@ order goes from Merged to Building once machinery sees its XR.
 | `METRICS_ADDR`, `PROBE_ADDR` | controller-runtime | `:8081`, `:8082` |
 | `LEADER_ELECT` | leader election for the controller (the API runs on every replica) | off |
 | `PR_POLL_INTERVAL`, `LIVE_POLL_INTERVAL` | how often PR/Flux and machinery are checked | `1m`, `30s` |
+| `READY_POLL_INTERVAL` | how often machinery is checked for a Ready order; in the first 10 minutes after Ready it is `LIVE_POLL_INTERVAL` (if shorter), for what is known only then, e.g. a VM's IP | `5m` |
 | `LOG_FORMAT`, `DEBUG` | `json`; debug logging | text, off |
 | `HOMERUN_URL`, `HOMERUN_AUTH_TOKEN` | global homerun2 omni-pitcher for order messages (a ManagementCluster's `spec.notifications.homerun` wins) | off |
 | `PUBLIC_URL` | the service's external URL with its base path, for the order link in messages | - |

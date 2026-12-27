@@ -159,6 +159,16 @@ func TestUsageWhileReady(t *testing.T) {
 		t.Fatalf("re-rendered without a change: %v -> %v", u.RenderedAt, o.Status.Usage.RenderedAt)
 	}
 
+	// a new address (#125) replaces the old one in the status and the text
+	e.machinery.Set("NativeVsphereVM", "default", "use-vm", machinery.Resource{Ready: true, Address: "10.31.103.9", Info: map[string]string{"cpu": "4"}})
+	o = e.wait(t, "ord-00000000u001", "usage with the new address", func(o *v1alpha1.Order) bool {
+		return o.Status.Usage != nil && strings.Contains(o.Status.Usage.Text, "answers on 10.31.103.9.")
+	})
+	if o.Status.Phase != v1alpha1.PhaseReady || o.Status.Live.Address != "10.31.103.9" ||
+		!strings.Contains(o.Status.Usage.Text, "- Address: `10.31.103.9`") || strings.Contains(o.Status.Usage.Text, "10.31.103.5") {
+		t.Fatalf("after the address changed: live %+v usage %+v", o.Status.Live, o.Status.Usage)
+	}
+
 	e.machinery.Delete("NativeVsphereVM", "default", "use-vm")
 	e.wait(t, "ord-00000000u001", "Deleted without usage", func(o *v1alpha1.Order) bool {
 		return o.Status.Phase == v1alpha1.PhaseDeleted && o.Status.Usage == nil

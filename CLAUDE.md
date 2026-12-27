@@ -98,7 +98,9 @@ API (`apiRunnable`, every replica).
 - `internal/controller` - the phase machine (`teardown.go`: ADR 0003,
   delete-claim PR, `TeardownPROpen` → `TearingDown` → `Deleted`). `step` loops `advance` until the
   phase stops moving. Errors that retrying cannot fix end in `Failed`
-  (`fail`), others go back to controller-runtime's backoff.
+  (`fail`), others go back to controller-runtime's backoff. A Ready order is
+  polled at `LivePoll` for `ReadySettle` (10 min after `usage.ReadySince`),
+  then at `ReadyPoll` (`readyPoll`, #125).
 - `internal/api` - REST + SSE (`Hub`, fed by the Order informer). `Create`,
   `List`, `Get`, `Cancel`, `Approve`, `Reject`, `Teardown`, `Dismiss`, `Stream`
   are shared with the UI. `Dismiss` (`dismiss.go`) closes a Failed/Cancelled order as `Dismissed`

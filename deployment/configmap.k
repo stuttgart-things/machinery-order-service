@@ -29,6 +29,8 @@ _env = {
         PR_POLL_INTERVAL: config.prPollInterval
     if config.livePollInterval:
         LIVE_POLL_INTERVAL: config.livePollInterval
+    if config.readyPollInterval:
+        READY_POLL_INTERVAL: config.readyPollInterval
     if config.authOidcIssuer:
         AUTH_OIDC_ISSUER: config.authOidcIssuer
         AUTH_OIDC_AUDIENCE: config.authOidcAudience

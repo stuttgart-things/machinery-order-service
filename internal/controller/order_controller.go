@@ -58,6 +58,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/notify"
 	"github.com/stuttgart-things/machinery-order-service/internal/recovery"
 	"github.com/stuttgart-things/machinery-order-service/internal/render"
+	"github.com/stuttgart-things/machinery-order-service/internal/usage"
 )
 
 // Condition types on an Order.
@@ -96,6 +97,10 @@ const conflictRetry = 200 * time.Millisecond
 // up on a PR before it treats "no checks" as passed.
 const AutoMergeSettle = time.Minute
 
+// ReadySettle is how long a Ready order is still asked for at LivePoll:
+// some of it (a VM's IP) is known only shortly after Ready (#125).
+const ReadySettle = 10 * time.Minute
+
 // OrderReconciler reconciles Orders.
 type OrderReconciler struct {
 	client.Client
@@ -111,7 +116,7 @@ type OrderReconciler struct {
 	Namespace string
 	// PRPoll is how often an open PR or a pending Flux apply is checked;
 	// LivePoll how often machinery is asked while the XR builds; ReadyPoll
-	// how often a Ready order is refreshed.
+	// how often a Ready order is refreshed, once ReadySettle is over.
 	PRPoll, LivePoll, ReadyPoll time.Duration
 	// AutoMergeSettle overrides AutoMergeSettle (tests).
 	AutoMergeSettle time.Duration
@@ -149,6 +154,16 @@ func (r *OrderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		r.ReadyPoll = 5 * time.Minute
 	}
 	return ctrl.NewControllerManagedBy(mgr).For(&v1alpha1.Order{}).Named("order").Complete(r)
+}
+
+// readyPoll is when to look at a Ready order again: at LivePoll within
+// ReadySettle of its becoming Ready, then at ReadyPoll. A ReadyPoll shorter
+// than LivePoll counts from the start.
+func (r *OrderReconciler) readyPoll(o *v1alpha1.Order) time.Duration {
+	if r.LivePoll < r.ReadyPoll && time.Since(usage.ReadySince(o)) < ReadySettle {
+		return r.LivePoll
+	}
+	return r.ReadyPoll
 }
 
 // SetPhase moves the order to phase p and records it in the timeline.
@@ -950,7 +965,7 @@ func (r *OrderReconciler) live(ctx context.Context, o *v1alpha1.Order, mcl machi
 		// Also when already Ready: the message may still hold an error of an
 		// earlier poll (#93). SetPhase adds no history for the same phase.
 		SetPhase(o, v1alpha1.PhaseReady, fmt.Sprintf("%s %s is Ready", x.Kind, x.Name))
-		return ctrl.Result{RequeueAfter: r.ReadyPoll}, nil
+		return ctrl.Result{RequeueAfter: r.readyPoll(o)}, nil
 	case res.Found:
 		if o.Status.Phase != v1alpha1.PhaseReady {
 			SetPhase(o, v1alpha1.PhaseBuilding, res.StatusMessage)
