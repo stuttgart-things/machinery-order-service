@@ -1,6 +1,6 @@
 # 0010: An order that does not fit waits for capacity, and may trigger more of it
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-30
 - Relates to: #25 (scheduler), ADR 0005 (placement), ADR 0008 (lifetime)
 
@@ -126,12 +126,12 @@ An expansion that nobody needs is torn down, or the pool only ever grows. The se
 - `total` is kept by hand until then. Resizing a node means changing it.
 - A forgotten order blocks space until its teardown is approved. With a queue this hurts others, and the reminder of ADR 0008 should say so.
 
-## Open questions
+## Decided on 2026-12-30
 
-1. May an expansion ever run without approval, and up to which `max`?
-2. Is strict order right, or may an S pass an M for a limited time?
-3. Do some groups go first, or may one person take the whole pool? This ADR has neither priorities nor quotas.
-4. Is 24h a good `maxWait`?
+1. An expansion starts with approval. Without one, up to `max`, only after step 2 has proven itself.
+2. Strict order: an S does not pass a waiting M.
+3. No priorities and no limit per person at the start.
+4. `maxWait` is 24h by default.
 
 ## Not covered
 
