@@ -120,6 +120,11 @@ func (r *OrderReconciler) startChange(ctx context.Context, o *v1alpha1.Order) (c
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if why, err := r.changeCapacity(ctx, o, mc, &rv.Rendered); err != nil {
+		return ctrl.Result{}, err
+	} else if why != "" {
+		return failed(why)
+	}
 	body := conv.Body + runText
 	if am := c.AutoMerge; am != nil {
 		body += fmt.Sprintf("\n**Auto-merge:** the service merges this pull request once its checks pass "+

@@ -503,6 +503,10 @@ func timeline(o *v1alpha1.Order) []step {
 	}
 	var out []step
 	phases := path
+	if _, ok := seen[v1alpha1.PhaseWaitingForCapacity]; ok {
+		// only an order that waited shows it (docs/adr/0010-wait-for-capacity.md)
+		phases = slices.Insert(slices.Clone(path), slices.Index(path, v1alpha1.PhasePROpen), v1alpha1.PhaseWaitingForCapacity)
+	}
 	if rc := o.Spec.Recovered; rc != nil {
 		phases = recoveredPath
 		if rc.PullRequest != nil && rc.PullRequest.State == "open" {

@@ -174,6 +174,7 @@ const detailBodyDef = `{{define "body"}}{{with .Order}}
     {{with .Spec.AutoMerge}}<dt>Auto-merge</dt><dd>rule <code>{{.Rule}}</code></dd>{{end}}
     {{with .Spec.Lifetime}}<dt>Lifetime</dt><dd>{{lifetime .Requested.Duration}} <span class="muted">{{if eq .Source "default"}}the cluster's default{{else}}asked for at the order{{end}}{{with .Rule}}, rule {{.}}{{end}}{{with .Limit}}; extendable until {{.UTC.Format "2006-01-02 15:04"}} UTC{{end}}{{with .Extensions}}; extended {{len .}}&times;{{end}}</span></dd>{{end}}
     {{if not (or .Status.Phase.Terminal .TornDown)}}{{with .ExpiresAt}}<dt>Expires</dt><dd>{{.UTC.Format "2006-01-02 15:04:05"}} UTC <span class="muted">{{in .Time}}; then the service asks for its teardown (cancels it before the merge)</span></dd>{{end}}{{end}}
+    {{$paused := .LifetimePaused}}{{with .Status.Capacity}}<dt>Capacity</dt><dd>pool <code>{{.Pool}}</code>{{if not .AdmittedAt}}{{with .Position}} <strong>position {{.}}</strong>{{end}} <span class="muted">{{.Reason}}{{with .Deadline}}; cancelled at {{.UTC.Format "2006-01-02 15:04"}} UTC when nothing gets free{{end}}{{if $paused}}; the lifetime starts after the wait{{end}}</span>{{end}}</dd>{{end}}
     {{with .Status.Delivery}}
       {{with .PullRequest}}<dt>Pull request</dt><dd><a href="{{.URL}}" target="_blank" rel="noopener">#{{.Number}}</a> <span class="muted">{{.State}}</span></dd>{{end}}
       {{with .Branch}}<dt>Branch</dt><dd><code>{{.}}</code></dd>{{end}}

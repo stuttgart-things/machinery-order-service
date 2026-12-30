@@ -131,12 +131,13 @@ func (r *OrderReconciler) settleMessages(ctx context.Context, o *v1alpha1.Order,
 	}
 }
 
-// waited: the timeline has an approval wait, of the order, a teardown or a
-// change.
+// waited: the timeline has a wait that ends: for an approval (of the order,
+// a teardown or a change) or for capacity.
 func waited(history []v1alpha1.PhaseTransition) bool {
 	for _, h := range history {
 		switch h.Event {
-		case v1alpha1.EventAwaitingApproval, v1alpha1.EventTeardownAwaitingApproval, v1alpha1.EventChangeAwaitingApproval:
+		case v1alpha1.EventAwaitingApproval, v1alpha1.EventTeardownAwaitingApproval, v1alpha1.EventChangeAwaitingApproval,
+			v1alpha1.EventWaitingForCapacity:
 			return true
 		}
 	}
@@ -149,6 +150,8 @@ func waited(history []v1alpha1.PhaseTransition) bool {
 // for nothing.
 func settled(o *v1alpha1.Order, event string) bool {
 	switch event {
+	case v1alpha1.EventWaitingForCapacity:
+		return o.Status.Phase != v1alpha1.PhaseWaitingForCapacity
 	case v1alpha1.EventAwaitingApproval:
 		return o.Status.Phase != v1alpha1.PhasePROpen || o.Spec.Decision != nil
 	case v1alpha1.EventTeardownAwaitingApproval:

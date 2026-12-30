@@ -239,6 +239,29 @@ message ManagementCluster {
   string approval_method = 15;
   // lifetime is how long orders live here (#30); unset: no expiry.
   LifetimePolicy lifetime = 16;
+  // capacity are the capacity pools with what the orders take from them now
+  // (docs/adr/0010-wait-for-capacity.md).
+  repeated CapacityPool capacity = 17;
+}
+
+// CapacityPool is what a group of orders shares.
+message CapacityPool {
+  string name = 1;
+  repeated string templates = 2;
+  map<string, string> parameters = 3;
+  // total, used and free by resource, as Kubernetes quantities ("26Gi").
+  map<string, string> total = 4;
+  map<string, string> used = 5;
+  map<string, string> free = 6;
+  // waiting is how many orders wait.
+  int32 waiting = 7;
+  // when_full is wait or reject.
+  string when_full = 8;
+  // max_wait is how long an order waits at most ("1d").
+  string max_wait = 9;
+  // ready is false when the pool cannot be counted; message says why.
+  bool ready = 10;
+  string message = 11;
 }
 
 message ApprovalRule {
@@ -350,6 +373,26 @@ message Order {
   // expires_at is when the order runs out: its lifetime or its auto-merge
   // rule's max_lifetime, whichever is earlier; unset when it does not.
   google.protobuf.Timestamp expires_at = 26;
+  // capacity is where the order stands in its capacity pool, if it has one.
+  Capacity capacity = 27;
+}
+
+// Capacity is an order's place in a capacity pool
+// (docs/adr/0010-wait-for-capacity.md).
+message Capacity {
+  string pool = 1;
+  // demand is what the order takes, as Kubernetes quantities.
+  map<string, string> demand = 2;
+  // waiting_since is unset when the order never waited.
+  google.protobuf.Timestamp waiting_since = 3;
+  // deadline is when a waiting order is cancelled.
+  google.protobuf.Timestamp deadline = 4;
+  // position in the queue while it waits, from 1.
+  int32 position = 5;
+  // reason is what it waits for.
+  string reason = 6;
+  // admitted_at is when it got its place.
+  google.protobuf.Timestamp admitted_at = 7;
 }
 
 message Lifetime {

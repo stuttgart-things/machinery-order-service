@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -312,5 +313,27 @@ func TestMessagesChange(t *testing.T) {
 	o.Spec.Change = &v1alpha1.ChangeRequest{Attempt: 1, AutoMerge: &v1alpha1.OrderAutoMerge{Rule: "self"}}
 	if got := Messages(o, 3, ""); !strings.Contains(got[0].Message, "the service merges it") {
 		t.Errorf("auto-merge: %+v", got[0])
+	}
+}
+
+func TestMessagesCapacity(t *testing.T) {
+	o := order()
+	deadline := metav1.NewTime(time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC))
+	o.Status.Capacity = &v1alpha1.CapacityStatus{Pool: "kata", Deadline: &deadline}
+	o.Status.History = []v1alpha1.PhaseTransition{
+		{Phase: v1alpha1.PhaseWaitingForCapacity, Time: metav1.Now(), Message: "waiting for capacity in pool kata: needs memory 8Gi (2Gi free); position 1", Event: v1alpha1.EventWaitingForCapacity},
+		{Phase: v1alpha1.PhasePlaced, Time: metav1.Now(), Message: "capacity in pool kata after waiting 2h", Event: v1alpha1.EventCapacityAvailable},
+	}
+	got := Messages(o, 0, "")
+	if len(got) != 2 {
+		t.Fatalf("%d messages: %+v", len(got), got)
+	}
+	if got[0].Severity != "info" || got[0].Title != "Order ord-1 waits for capacity" ||
+		!strings.Contains(got[0].Message, "position 1") || !strings.Contains(got[0].Message, "by 2026-12-31T12:00:00Z it is cancelled") ||
+		!strings.HasSuffix(got[0].Tags, ",capacity,waitingforcapacity") {
+		t.Errorf("waiting: %+v", got[0])
+	}
+	if got[1].Title != "Order ord-1 goes on" || !strings.Contains(got[1].Message, "after waiting 2h") {
+		t.Errorf("available: %+v", got[1])
 	}
 }

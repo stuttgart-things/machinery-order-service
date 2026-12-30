@@ -76,6 +76,7 @@ spec:
                 enum:
                 - Ordered
                 - Placed
+                - WaitingForCapacity
                 - PROpen
                 - Merged
                 - Applied

@@ -41,15 +41,19 @@ const (
 )
 
 // Phase is where an order stands, across git and the live side.
-// +kubebuilder:validation:Enum=Ordered;Placed;PROpen;Merged;Applied;Recovered;Building;Ready;ChangePROpen;Changing;TeardownPROpen;TearingDown;Deleted;Cancelled;Failed;Dismissed
+// +kubebuilder:validation:Enum=Ordered;Placed;WaitingForCapacity;PROpen;Merged;Applied;Recovered;Building;Ready;ChangePROpen;Changing;TeardownPROpen;TearingDown;Deleted;Cancelled;Failed;Dismissed
 type Phase string
 
 const (
 	PhaseOrdered Phase = "Ordered"
 	PhasePlaced  Phase = "Placed"
-	PhasePROpen  Phase = "PROpen"
-	PhaseMerged  Phase = "Merged"
-	PhaseApplied Phase = "Applied"
+	// PhaseWaitingForCapacity: the order does not fit into its capacity
+	// pool now (docs/adr/0010-wait-for-capacity.md); nothing is in git yet.
+	// It goes back to Placed, and is delivered, once it fits.
+	PhaseWaitingForCapacity Phase = "WaitingForCapacity"
+	PhasePROpen             Phase = "PROpen"
+	PhaseMerged             Phase = "Merged"
+	PhaseApplied            Phase = "Applied"
 	// PhaseRecovered: the Order was rebuilt from git after its CR was lost
 	// (spec.recovered, docs/adr/0004-recover-adopt.md); it follows the live
 	// XR from here like an applied order.
@@ -85,7 +89,7 @@ const (
 // Phases are all phases, in the order of the Enum marker above (a test
 // keeps them in step).
 var Phases = []Phase{
-	PhaseOrdered, PhasePlaced, PhasePROpen, PhaseMerged, PhaseApplied,
+	PhaseOrdered, PhasePlaced, PhaseWaitingForCapacity, PhasePROpen, PhaseMerged, PhaseApplied,
 	PhaseRecovered, PhaseBuilding, PhaseReady, PhaseChangePROpen,
 	PhaseChanging, PhaseTeardownPROpen,
 	PhaseTearingDown, PhaseDeleted, PhaseCancelled, PhaseFailed, PhaseDismissed,
@@ -120,7 +124,7 @@ func (p Phase) Changeable() bool {
 // BeforeMerge reports whether the order's files are not on the default
 // branch yet, so cancelling it only closes its pull request.
 func (p Phase) BeforeMerge() bool {
-	return p == "" || p == PhaseOrdered || p == PhasePlaced || p == PhasePROpen
+	return p == "" || p == PhaseOrdered || p == PhasePlaced || p == PhaseWaitingForCapacity || p == PhasePROpen
 }
 
 // DeliveryMode is how the files reach git.
@@ -160,7 +164,7 @@ type Placement struct {
 // +kubebuilder:validation:XValidation:rule="self.template == oldSelf.template && self.placement == oldSelf.placement",message="template and placement are immutable"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.rendered) || (has(self.rendered) && self.rendered == oldSelf.rendered)",message="rendered is immutable once set"
 // +kubebuilder:validation:XValidation:rule="has(self.autoMerge) == has(oldSelf.autoMerge) && (!has(self.autoMerge) || self.autoMerge == oldSelf.autoMerge)",message="autoMerge is immutable"
-// +kubebuilder:validation:XValidation:rule="has(self.lifetime) == has(oldSelf.lifetime) && (!has(self.lifetime) || (self.lifetime.requested == oldSelf.lifetime.requested && self.lifetime.expiresAt >= oldSelf.lifetime.expiresAt && has(self.lifetime.limit) == has(oldSelf.lifetime.limit) && (!has(self.lifetime.limit) || self.lifetime.limit == oldSelf.lifetime.limit)))",message="lifetime is fixed at intake; an extension only moves expiresAt later, up to limit"
+// +kubebuilder:validation:XValidation:rule="has(self.lifetime) == has(oldSelf.lifetime) && (!has(self.lifetime) || (self.lifetime.requested == oldSelf.lifetime.requested && self.lifetime.expiresAt >= oldSelf.lifetime.expiresAt && has(self.lifetime.limit) == has(oldSelf.lifetime.limit) && (!has(oldSelf.lifetime.startedAt) || (has(self.lifetime.startedAt) && self.lifetime.startedAt >= oldSelf.lifetime.startedAt)) && (!has(self.lifetime.limit) || self.lifetime.limit == oldSelf.lifetime.limit || (self.lifetime.limit > oldSelf.lifetime.limit && has(self.lifetime.startedAt) && (!has(oldSelf.lifetime.startedAt) || self.lifetime.startedAt > oldSelf.lifetime.startedAt)))))",message="lifetime is fixed at intake; an extension only moves expiresAt later, up to limit; limit moves only with a later startedAt"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.decision) || (has(self.decision) && (self.decision == oldSelf.decision || (oldSelf.decision.decision == 'Approved' && self.decision.decision == 'Rejected')))",message="decision is immutable once set; only an approval may be followed by a rejection"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.teardown) || !has(oldSelf.teardown.decision) || (has(self.teardown) && (self.teardown.attempt != oldSelf.teardown.attempt || (has(self.teardown.decision) && (self.teardown.decision == oldSelf.teardown.decision || (oldSelf.teardown.decision.decision == 'Approved' && self.teardown.decision.decision == 'Rejected')))))",message="teardown.decision is immutable once set within an attempt; only an approval may be followed by a rejection"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.change) || !has(oldSelf.change.decision) || (has(self.change) && (self.change.attempt != oldSelf.change.attempt || (has(self.change.decision) && (self.change.decision == oldSelf.change.decision || (oldSelf.change.decision.decision == 'Approved' && self.change.decision.decision == 'Rejected')))))",message="change.decision is immutable once set within an attempt; only an approval may be followed by a rejection"
@@ -591,6 +595,12 @@ type OrderLifetime struct {
 	// the policy's max, fixed at intake. Unset: no limit.
 	// +optional
 	Limit *metav1.Time `json:"limit,omitempty"`
+	// StartedAt is when the lifetime started to count, when that was not
+	// the intake: an order in a capacity pool starts anew when it leaves
+	// the queue and when it is Ready for the first time; ExpiresAt and
+	// Limit move along (docs/adr/0010-wait-for-capacity.md).
+	// +optional
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
 	// Extensions are the extensions, oldest first.
 	// +optional
 	// +listType=atomic
@@ -629,15 +639,29 @@ type LifetimeStatus struct {
 	RemindedAt *metav1.Time `json:"remindedAt,omitempty"`
 }
 
+// LifetimePaused reports whether the order's lifetime does not count now:
+// it waits for capacity, or it left the queue and its lifetime was not
+// started anew yet (docs/adr/0010-wait-for-capacity.md).
+func (o *Order) LifetimePaused() bool {
+	lt, c := o.Spec.Lifetime, o.Status.Capacity
+	if lt == nil {
+		return false
+	}
+	if o.Status.Phase == PhaseWaitingForCapacity {
+		return true
+	}
+	return c != nil && c.WaitingSince != nil && c.AdmittedAt != nil && (lt.StartedAt == nil || lt.StartedAt.Before(c.AdmittedAt))
+}
+
 // ExpiresAt is when the order runs out, nil when it does not: the earlier
-// of its lifetime (spec.lifetime) and its auto-merge rule's maxLifetime
-// (spec.autoMerge.expiresAt).
+// of its lifetime (spec.lifetime, unless LifetimePaused) and its auto-merge
+// rule's maxLifetime (spec.autoMerge.expiresAt).
 func (o *Order) ExpiresAt() *metav1.Time {
 	var e *metav1.Time
 	if am := o.Spec.AutoMerge; am != nil && am.ExpiresAt != nil {
 		e = am.ExpiresAt
 	}
-	if lt := o.Spec.Lifetime; lt != nil && (e == nil || lt.ExpiresAt.Before(e)) {
+	if lt := o.Spec.Lifetime; lt != nil && !o.LifetimePaused() && (e == nil || lt.ExpiresAt.Before(e)) {
 		e = &lt.ExpiresAt
 	}
 	return e
@@ -861,7 +885,38 @@ const (
 	// EventExpiryReminder: the teardown pull request of an expired order is
 	// still open (a note in TeardownPROpen).
 	EventExpiryReminder = "ExpiryReminder"
+	// EventWaitingForCapacity: the order does not fit now and waits (the
+	// WaitingForCapacity entry, docs/adr/0010-wait-for-capacity.md).
+	EventWaitingForCapacity = "WaitingForCapacity"
+	// EventCapacityAvailable: a waiting order fits and is delivered (the
+	// Placed entry after WaitingForCapacity).
+	EventCapacityAvailable = "CapacityAvailable"
 )
+
+// CapacityStatus is where an order stands in its capacity pool.
+type CapacityStatus struct {
+	// Pool is the ManagementCluster's spec.capacity pool.
+	Pool string `json:"pool"`
+	// Demand is what the order takes from it.
+	// +optional
+	Demand Resources `json:"demand,omitempty"`
+	// WaitingSince is when it started to wait; unset when it never did.
+	// +optional
+	WaitingSince *metav1.Time `json:"waitingSince,omitempty"`
+	// Deadline is when a waiting order is cancelled (the pool's maxWait).
+	// +optional
+	Deadline *metav1.Time `json:"deadline,omitempty"`
+	// Position in the pool's queue while it waits, from 1.
+	// +optional
+	Position int `json:"position,omitempty"`
+	// Reason is what it waits for.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// AdmittedAt is when it got its place in the pool. From then on it
+	// counts, until it is gone.
+	// +optional
+	AdmittedAt *metav1.Time `json:"admittedAt,omitempty"`
+}
 
 // PhaseTransition is one step of the order's timeline.
 type PhaseTransition struct {
@@ -871,7 +926,7 @@ type PhaseTransition struct {
 	// Event names what happened beyond the phase (AwaitingApproval,
 	// Approved, Rejected, and the same for teardowns), so notifications can
 	// tell them apart.
-	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected;TeardownAwaitingApproval;TeardownApproved;TeardownRejected;ChangeAwaitingApproval;ChangeApproved;ChangeRejected;Changed;ChangeWithdrawn;ExpiryWarning;Extended;ExpiryWithdrawn;ExpiryReminder
+	// +kubebuilder:validation:Enum=AwaitingApproval;Approved;Rejected;TeardownAwaitingApproval;TeardownApproved;TeardownRejected;ChangeAwaitingApproval;ChangeApproved;ChangeRejected;Changed;ChangeWithdrawn;ExpiryWarning;Extended;ExpiryWithdrawn;ExpiryReminder;WaitingForCapacity;CapacityAvailable
 	// +optional
 	Event string `json:"event,omitempty"`
 }
@@ -933,6 +988,10 @@ type OrderStatus struct {
 	// extensions in the history, reminders).
 	// +optional
 	Lifetime *LifetimeStatus `json:"lifetime,omitempty"`
+	// Capacity is where the order stands in its capacity pool; unset for an
+	// order without one (docs/adr/0010-wait-for-capacity.md).
+	// +optional
+	Capacity *CapacityStatus `json:"capacity,omitempty"`
 	// Owner is the stuttgart-things.com/owner annotation of the order's XR
 	// as machinery reports it, taken only from an XR whose order-id label
 	// is this order's. It counts for visibility only when spec.rendered has

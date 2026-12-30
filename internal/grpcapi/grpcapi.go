@@ -414,6 +414,13 @@ func (s *Server) ListManagementClusters(ctx context.Context, _ *orderv1.ListMana
 			}
 		}
 		mc.Lifetime = lifetimePolicy(c.Lifetime)
+		for _, p := range c.Capacity {
+			mc.Capacity = append(mc.Capacity, &orderv1.CapacityPool{
+				Name: p.Name, Templates: p.Templates, Parameters: p.Parameters,
+				Total: quantities(p.Total), Used: quantities(p.Used), Free: quantities(p.Free),
+				Waiting: int32(p.Waiting), WhenFull: p.WhenFull, MaxWait: dur(&p.MaxWait), Ready: p.Ready, Message: p.Message,
+			})
+		}
 		out.Clusters = append(out.Clusters, mc)
 	}
 	return out, nil
@@ -424,6 +431,17 @@ func dur(d *metav1.Duration) string {
 		return ""
 	}
 	return lifetime.Format(d.Duration)
+}
+
+func quantities(r v1alpha1.Resources) map[string]string {
+	if len(r) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(r))
+	for n, q := range r {
+		out[n] = q.String()
+	}
+	return out
 }
 
 func lifetimePolicy(l *v1alpha1.Lifetime) *orderv1.LifetimePolicy {
@@ -504,6 +522,12 @@ func toOrder(o *v1alpha1.Order, withRendered bool) *orderv1.Order {
 			pl.Extensions = append(pl.Extensions, &orderv1.LifetimeExtension{By: x.By, At: ts(&x.At), From: ts(&x.From), To: ts(&x.To)})
 		}
 		out.Lifetime = pl
+	}
+	if c := o.Status.Capacity; c != nil {
+		out.Capacity = &orderv1.Capacity{
+			Pool: c.Pool, Demand: quantities(c.Demand), WaitingSince: ts(c.WaitingSince), Deadline: ts(c.Deadline),
+			Position: int32(c.Position), Reason: c.Reason, AdmittedAt: ts(c.AdmittedAt),
+		}
 	}
 	if t := o.Spec.Teardown; t != nil {
 		td := &orderv1.Teardown{Attempt: int32(t.Attempt), RequestedBy: t.RequestedBy, Reason: t.Reason}
