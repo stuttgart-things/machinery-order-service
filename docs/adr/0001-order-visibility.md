@@ -22,6 +22,10 @@ Orders already carry who placed them (`spec.requestedBy`) and for whom (`owner` 
 - An order without `owner` is visible only to its orderer and admins.
 - Clients that relied on seeing all orders (none known) need an admin role.
 
+## Addendum: a team's orders (2026-12-30)
+
+`?team=true` (gRPC `filter.team`) keeps the orders whose `owner` is one of the caller's groups, whoever placed them. `?mine=true` leaves those of colleagues out, and without a filter an admin gets everyone's. It narrows what the caller sees and never widens it. An order without a group as its owner is in no team's list, also when its orderer is in a group.
+
 ## Addendum: owner from the XR (#50, 2026-11-30)
 
 An order taken over from a hand-written file (adopt, recover) can lack an `owner` parameter: `spec.rendered` is immutable, so an owner written into the file later never reached the order, and only its orderer and admins saw it.

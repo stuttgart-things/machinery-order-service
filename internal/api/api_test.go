@@ -945,3 +945,51 @@ func TestTargetClustersIntake(t *testing.T) {
 		}
 	}
 }
+
+// TestListTeam: ?team=true keeps the orders owned by the caller's groups,
+// whoever placed them (ADR 0001).
+func TestListTeam(t *testing.T) {
+	s := newSetup(t, true)
+	alice := s.token(t, "alice", "backstage-team-ai-personas")
+	carol := s.token(t, "carol", "backstage-team-ai-personas")
+	dave := s.token(t, "dave", "backstage-team-other")
+	admin := s.token(t, "root", "platform-admin")
+	none := s.token(t, "erin")
+	order := func(token, name, owner string) {
+		t.Helper()
+		p := map[string]any{"name": name}
+		if owner != "" {
+			p["owner"] = owner
+		}
+		if rec, _ := s.do(t, "POST", "/api/v1/orders", token, map[string]any{"template": "native-vm-labda-vsphere", "managementCluster": "machinery", "parameters": p}); rec.Code != 201 {
+			t.Fatal(rec.Body)
+		}
+	}
+	order(alice, "team", "group:default/ai-personas")
+	order(alice, "private", "")
+	order(dave, "other", "group:default/other")
+
+	for name, c := range map[string]struct{ token, query, want string }{
+		"the orderer":                   {alice, "team=true", "team"},
+		"a colleague":                   {carol, "team=true", "team"},
+		"a colleague's own":             {carol, "team=true&mine=true", ""},
+		"another team":                  {dave, "team=true", "other"},
+		"no group":                      {none, "team=true", ""},
+		"an admin in none of the teams": {admin, "team=true", ""},
+	} {
+		rec, out := s.do(t, "GET", "/api/v1/orders?"+c.query, c.token, nil)
+		var got []string
+		items, _ := out["items"].([]any)
+		for _, it := range items {
+			got = append(got, it.(map[string]any)["spec"].(map[string]any)["parameters"].(map[string]any)["name"].(string))
+		}
+		if rec.Code != 200 || strings.Join(got, ",") != c.want {
+			t.Errorf("%s: %d %v, want %q", name, rec.Code, got, c.want)
+		}
+	}
+
+	open := newSetup(t, false)
+	if rec, _ := open.do(t, "GET", "/api/v1/orders?team=true", "", nil); rec.Code != 400 {
+		t.Errorf("auth off: %d", rec.Code)
+	}
+}

@@ -117,6 +117,9 @@ message OrderFilter {
   // approvable keeps the orders in PROpen or TeardownPROpen the caller may
   // approve now; the phase tells an order from a teardown.
   bool approvable = 5;
+  // team keeps the orders owned by one of the caller's groups, whoever
+  // placed them (needs a login).
+  bool team = 6;
 }
 
 message ListOrdersRequest {

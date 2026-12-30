@@ -193,12 +193,13 @@ func TestCreateGetListVisibility(t *testing.T) {
 		f     *orderv1.OrderFilter
 		want  int
 	}{
-		"alice sees hers":      {alice, nil, 1},
-		"admin sees all":       {admin, nil, 2},
-		"admin, mine":          {admin, &orderv1.OrderFilter{Mine: true}, 0},
-		"phase filter":         {admin, &orderv1.OrderFilter{Phase: "PROpen"}, 0},
-		"cluster filter":       {admin, &orderv1.OrderFilter{Cluster: "machinery"}, 2},
-		"other cluster filter": {admin, &orderv1.OrderFilter{Cluster: "closed"}, 0},
+		"alice sees hers":       {alice, nil, 1},
+		"admin sees all":        {admin, nil, 2},
+		"admin, mine":           {admin, &orderv1.OrderFilter{Mine: true}, 0},
+		"team, not owned by it": {alice, &orderv1.OrderFilter{Team: true}, 0},
+		"phase filter":          {admin, &orderv1.OrderFilter{Phase: "PROpen"}, 0},
+		"cluster filter":        {admin, &orderv1.OrderFilter{Cluster: "machinery"}, 2},
+		"other cluster filter":  {admin, &orderv1.OrderFilter{Cluster: "closed"}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, err := s.oc.ListOrders(as(tc.token), &orderv1.ListOrdersRequest{Filter: tc.f})
