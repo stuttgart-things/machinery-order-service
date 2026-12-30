@@ -207,6 +207,13 @@ func (s *Server) filter(ctx context.Context, c *api.Caller, f *orderv1.OrderFilt
 		}
 		out.RequestedBy = c.Ref
 	}
+	if f.GetTeam() {
+		team, ok := s.API.TeamOrders(c)
+		if !ok {
+			return out, status.Error(codes.InvalidArgument, "team needs a login (auth is off)")
+		}
+		out.Team = team
+	}
 	if f.GetApprovable() {
 		a, err := s.API.Approvable(ctx, c)
 		if err != nil {

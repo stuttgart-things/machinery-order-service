@@ -180,7 +180,10 @@ type OrderFilter struct {
 	All bool `protobuf:"varint,4,opt,name=all,proto3" json:"all,omitempty"`
 	// approvable keeps the orders in PROpen or TeardownPROpen the caller may
 	// approve now; the phase tells an order from a teardown.
-	Approvable    bool `protobuf:"varint,5,opt,name=approvable,proto3" json:"approvable,omitempty"`
+	Approvable bool `protobuf:"varint,5,opt,name=approvable,proto3" json:"approvable,omitempty"`
+	// team keeps the orders owned by one of the caller's groups, whoever
+	// placed them (needs a login).
+	Team          bool `protobuf:"varint,6,opt,name=team,proto3" json:"team,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -246,6 +249,13 @@ func (x *OrderFilter) GetAll() bool {
 func (x *OrderFilter) GetApprovable() bool {
 	if x != nil {
 		return x.Approvable
+	}
+	return false
+}
+
+func (x *OrderFilter) GetTeam() bool {
+	if x != nil {
+		return x.Team
 	}
 	return false
 }
@@ -3586,7 +3596,7 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"auto_merge\x18\x05 \x01(\bR\tautoMerge\x12\x1a\n" +
 	"\blifetime\x18\x06 \x01(\tR\blifetime\"!\n" +
 	"\x0fGetOrderRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x83\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x97\x01\n" +
 	"\vOrderFilter\x12\x12\n" +
 	"\x04mine\x18\x01 \x01(\bR\x04mine\x12\x14\n" +
 	"\x05phase\x18\x02 \x01(\tR\x05phase\x12\x18\n" +
@@ -3594,7 +3604,8 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"\x03all\x18\x04 \x01(\bR\x03all\x12\x1e\n" +
 	"\n" +
 	"approvable\x18\x05 \x01(\bR\n" +
-	"approvable\"B\n" +
+	"approvable\x12\x12\n" +
+	"\x04team\x18\x06 \x01(\bR\x04team\"B\n" +
 	"\x11ListOrdersRequest\x12-\n" +
 	"\x06filter\x18\x01 \x01(\v2\x15.order.v1.OrderFilterR\x06filter\"=\n" +
 	"\x12ListOrdersResponse\x12'\n" +

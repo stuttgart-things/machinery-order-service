@@ -2,7 +2,7 @@
 //
 //	POST /api/v1/orders                 order (201), rendered with the caller's token; without
 //	                                    managementCluster the service places it (ADR 0005)
-//	GET  /api/v1/orders                 list (?mine=true, ?phase=, ?cluster=, ?all=true,
+//	GET  /api/v1/orders                 list (?mine=true, ?team=true, ?phase=, ?cluster=, ?all=true,
 //	                                    ?approvable=true); Dismissed only with
 //	                                    phase=Dismissed or all=true
 //	GET  /api/v1/orders/watch           Server-Sent Events of order changes (list filters;
@@ -894,6 +894,9 @@ type Filter struct {
 	// Approvable, when set, keeps the orders the caller may approve now
 	// (?approvable=true, Server.Approvable).
 	Approvable func(*v1alpha1.Order) bool
+	// Team, when set, keeps the orders owned by one of the caller's groups
+	// (?team=true, Server.TeamOrders).
+	Team func(*v1alpha1.Order) bool
 }
 
 // Listed reports whether a list shows o: it passes the filter, and it is
@@ -918,10 +921,23 @@ func (f Filter) Left(e Event) bool {
 func (f Filter) Match(o *v1alpha1.Order) bool {
 	return (f.Visible == nil || f.Visible(o)) &&
 		(f.Approvable == nil || f.Approvable(o)) &&
+		(f.Team == nil || f.Team(o)) &&
 		(f.RequestedBy == "" || o.Spec.RequestedBy == f.RequestedBy) &&
 		(f.Phase == "" || string(o.Status.Phase) == f.Phase) &&
 		(f.Cluster == "" || o.Spec.Placement.ManagementCluster == f.Cluster) &&
 		(f.Group == "" || (f.Group == NoGroup && len(Groups(o)) == 0) || slices.Contains(Groups(o), f.Group))
+}
+
+// TeamOrders is the filter of ?team=true: the orders whose owner is one of
+// the caller's groups, whoever placed them. An order without a group as its
+// owner belongs to no team, whatever groups its orderer is in. False
+// without a login: there are no groups to ask for.
+func (s *Server) TeamOrders(c *Caller) (func(*v1alpha1.Order) bool, bool) {
+	if s.Auth == nil || c.ID == nil {
+		return nil, false
+	}
+	groups := s.Auth.Config().Groups(*c.ID)
+	return func(o *v1alpha1.Order) bool { return slices.Contains(groups, Owner(o)) }, true
 }
 
 func (s *Server) filter(w http.ResponseWriter, r *http.Request, c *Caller) (Filter, bool) {
@@ -933,6 +949,14 @@ func (s *Server) filter(w http.ResponseWriter, r *http.Request, c *Caller) (Filt
 			return f, false
 		}
 		f.RequestedBy = c.Ref
+	}
+	if q.Get("team") == "true" {
+		team, ok := s.TeamOrders(c)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "team=true needs a login (auth is off)")
+			return f, false
+		}
+		f.Team = team
 	}
 	if q.Get("approvable") == "true" {
 		a, err := s.Approvable(r.Context(), c)
