@@ -1,3 +1,10 @@
+# [0.43.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.42.0...v0.43.0) (2026-12-30)
+
+
+### Features
+
+* orders wait for capacity (ADR 0010, step 1) ([#131](https://github.com/stuttgart-things/machinery-order-service/issues/131)) ([b4ed9d6](https://github.com/stuttgart-things/machinery-order-service/commit/b4ed9d6297a23ec858212697e119919cc3e30f34))
+
 # [0.42.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.41.0...v0.42.0) (2026-12-27)
 
 
