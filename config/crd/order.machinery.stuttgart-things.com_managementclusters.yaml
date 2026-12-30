@@ -299,6 +299,109 @@ spec:
                     - name
                     x-kubernetes-list-type: map
                 type: object
+              capacity:
+                description: |-
+                  Capacity limits how much the orders may take together; an order that
+                  does not fit waits (docs/adr/0010-wait-for-capacity.md). Unset: no
+                  limit.
+                properties:
+                  pools:
+                    description: 'Pools: the first one matching an order applies.'
+                    items:
+                      description: |-
+                        CapacityPool is what a group of orders shares. The service counts the
+                        demand of its own orders against Total; it measures nothing.
+                      properties:
+                        demand:
+                          description: Demand is what one order takes.
+                          properties:
+                            parameter:
+                              description: Parameter is the parameter that says how
+                                big the order is, e.g. size.
+                              minLength: 1
+                              type: string
+                            values:
+                              additionalProperties:
+                                additionalProperties:
+                                  anyOf:
+                                  - type: integer
+                                  - type: string
+                                  pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                                  x-kubernetes-int-or-string: true
+                                description: |-
+                                  Resources are amounts by name, e.g. memory: 8Gi, disk: 40Gi. The names are
+                                  free; a demand may only use names of the pool's total.
+                                type: object
+                              description: |-
+                                Values is the demand per value. An order with a value that is not
+                                listed is refused: nothing uncounted gets in.
+                              maxProperties: 32
+                              minProperties: 1
+                              type: object
+                          required:
+                          - parameter
+                          - values
+                          type: object
+                        match:
+                          description: Match says which orders the pool is for.
+                          properties:
+                            parameters:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                Parameters the order must have, with exactly these values (defaults
+                                filled in by the template or the profile count).
+                              type: object
+                            templates:
+                              description: Templates are the templates of the orders.
+                              items:
+                                type: string
+                              minItems: 1
+                              type: array
+                          required:
+                          - templates
+                          type: object
+                        maxWait:
+                          default: 24h
+                          description: MaxWait is how long an order waits at most;
+                            then it is cancelled.
+                          type: string
+                        name:
+                          minLength: 1
+                          type: string
+                        total:
+                          additionalProperties:
+                            anyOf:
+                            - type: integer
+                            - type: string
+                            pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                            x-kubernetes-int-or-string: true
+                          description: |-
+                            Total is what the orders may take together: what is there, minus
+                            everything else that uses it and a reserve.
+                          maxProperties: 16
+                          minProperties: 1
+                          type: object
+                        whenFull:
+                          default: wait
+                          description: 'WhenFull: wait (the order waits its turn)
+                            or reject (it is refused).'
+                          enum:
+                          - wait
+                          - reject
+                          type: string
+                      required:
+                      - demand
+                      - match
+                      - name
+                      - total
+                      type: object
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                type: object
               cordoned:
                 description: Cordoned refuses new orders.
                 type: boolean

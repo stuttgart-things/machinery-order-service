@@ -53,6 +53,7 @@ import (
 	"github.com/stuttgart-things/machinery-order-service/internal/auth"
 	"github.com/stuttgart-things/machinery-order-service/internal/automerge"
 	"github.com/stuttgart-things/machinery-order-service/internal/capabilities"
+	"github.com/stuttgart-things/machinery-order-service/internal/capacity"
 	"github.com/stuttgart-things/machinery-order-service/internal/catalog"
 	"github.com/stuttgart-things/machinery-order-service/internal/clusterhealth"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
@@ -728,12 +729,53 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 		return http.StatusBadRequest, ErrorResponse{Error: err.Error(), Fields: map[string]string{"lifetime": err.Error()}}
 	}
 	o.Spec.Lifetime = lt
+	if code, why := s.capacity(ctx, mc, req.Template, rd); why != "" {
+		return code, ErrorResponse{Error: why}
+	}
 	if err := s.Client.Create(ctx, o); err != nil {
 		return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
 	}
 	slog.Info("order accepted", "order", id, "template", req.Template, "cluster", mc.Name, "placedBy", placedBy, "requestedBy", requestedBy, "autoMerge", req.AutoMerge, "lifetime", lt != nil)
 	s.markAccepted(ctx, o)
 	return http.StatusCreated, typed(o)
+}
+
+// orders are all orders of the service.
+func (s *Server) orders(ctx context.Context) ([]v1alpha1.Order, error) {
+	var list v1alpha1.OrderList
+	err := s.Client.List(ctx, &list, client.InNamespace(s.Namespace))
+	return list.Items, err
+}
+
+// capacity refuses an order its capacity pool can never take, or cannot
+// take now and is set to reject (docs/adr/0010-wait-for-capacity.md): the
+// HTTP status and why. "" lets it in; the controller then decides whether
+// it waits.
+func (s *Server) capacity(ctx context.Context, mc *v1alpha1.ManagementCluster, template string, rd *v1alpha1.Rendered) (int, string) {
+	p := capacity.Pool(mc, template, rd)
+	if p == nil {
+		return 0, ""
+	}
+	d, err := capacity.Demand(p, rd)
+	if err != nil {
+		return http.StatusConflict, err.Error()
+	}
+	all, err := s.orders(ctx)
+	if err != nil {
+		return http.StatusInternalServerError, err.Error()
+	}
+	now := time.Now()
+	if u := capacity.Count(mc, p, all, "", now); u.Err != nil {
+		return http.StatusConflict, fmt.Sprintf("capacity pool %s cannot be counted: %s", p.Name, u.Err)
+	}
+	dec := capacity.Decide(mc, p, nil, d, all, now)
+	switch {
+	case dec.Never != "":
+		return http.StatusConflict, dec.Never
+	case dec.Full && capacity.WhenFull(p) == v1alpha1.WhenFullReject:
+		return http.StatusConflict, fmt.Sprintf("no capacity in pool %s: %s", p.Name, dec.Reason)
+	}
+	return 0, ""
 }
 
 // AcceptedMessage is the status message of a fresh order.
@@ -1195,6 +1237,9 @@ type ClusterInfo struct {
 	// Lifetime is how long orders live here (#30): default, max,
 	// warnBefore and rules; unset: no expiry.
 	Lifetime *v1alpha1.Lifetime `json:"lifetime,omitempty"`
+	// Capacity are the capacity pools with what the orders take from them
+	// now (docs/adr/0010-wait-for-capacity.md).
+	Capacity []capacity.Info `json:"capacity,omitempty"`
 	// Ready is True, False or Unknown (no machinery, not checked yet, or
 	// the last check is stale). False refuses orders like cordoned (#31).
 	Ready        string `json:"ready"`
@@ -1228,6 +1273,13 @@ func (s *Server) Clusters(ctx context.Context, c *Caller) ([]ClusterInfo, error)
 	out := make([]ClusterInfo, 0, len(list.Items))
 	now := time.Now()
 	open := s.OpenTo(c)
+	var all []v1alpha1.Order
+	if slices.ContainsFunc(list.Items, func(mc v1alpha1.ManagementCluster) bool { return mc.Spec.Capacity != nil }) {
+		var err error
+		if all, err = s.orders(ctx); err != nil {
+			return nil, err
+		}
+	}
 	for i := range list.Items {
 		mc := &list.Items[i]
 		ready, msg := clusterhealth.Effective(mc, now, clusterhealth.MaxAge)
@@ -1235,8 +1287,8 @@ func (s *Server) Clusters(ctx context.Context, c *Caller) ([]ClusterInfo, error)
 			Name: mc.Name, Lab: mc.Spec.Lab, Cordoned: mc.Spec.Cordoned,
 			Repository: mc.Spec.GitOps.Repository, OrdersPath: mc.Spec.GitOps.OrdersPath,
 			AutoMerge: mc.Spec.AutoMerge, Approval: mc.Spec.Approval, TargetClusters: mc.Spec.TargetClusters,
-			Lifetime: mc.Spec.Lifetime,
-			Ready:    string(ready), ReadyMessage: msg,
+			Lifetime: mc.Spec.Lifetime, Capacity: capacity.Infos(mc, all, now),
+			Ready: string(ready), ReadyMessage: msg,
 			Conditions: mc.Status.Conditions, CheckedAt: mc.Status.CheckedAt,
 			AllowedKinds: mc.Spec.AllowedKinds,
 			OrderRoles:   mc.Spec.OrderRoles, PlacementPriority: mc.Spec.PlacementPriority, Open: open(mc),

@@ -369,6 +369,14 @@ spec:
                     - orderer
                     - default
                     type: string
+                  startedAt:
+                    description: |-
+                      StartedAt is when the lifetime started to count, when that was not
+                      the intake: an order in a capacity pool starts anew when it leaves
+                      the queue and when it is Ready for the first time; ExpiresAt and
+                      Limit move along (docs/adr/0010-wait-for-capacity.md).
+                    format: date-time
+                    type: string
                 required:
                 - expiresAt
                 - requested
@@ -766,11 +774,15 @@ spec:
               rule: has(self.autoMerge) == has(oldSelf.autoMerge) && (!has(self.autoMerge)
                 || self.autoMerge == oldSelf.autoMerge)
             - message: lifetime is fixed at intake; an extension only moves expiresAt
-                later, up to limit
+                later, up to limit; limit moves only with a later startedAt
               rule: has(self.lifetime) == has(oldSelf.lifetime) && (!has(self.lifetime)
                 || (self.lifetime.requested == oldSelf.lifetime.requested && self.lifetime.expiresAt
                 >= oldSelf.lifetime.expiresAt && has(self.lifetime.limit) == has(oldSelf.lifetime.limit)
-                && (!has(self.lifetime.limit) || self.lifetime.limit == oldSelf.lifetime.limit)))
+                && (!has(oldSelf.lifetime.startedAt) || (has(self.lifetime.startedAt)
+                && self.lifetime.startedAt >= oldSelf.lifetime.startedAt)) && (!has(self.lifetime.limit)
+                || self.lifetime.limit == oldSelf.lifetime.limit || (self.lifetime.limit
+                > oldSelf.lifetime.limit && has(self.lifetime.startedAt) && (!has(oldSelf.lifetime.startedAt)
+                || self.lifetime.startedAt > oldSelf.lifetime.startedAt)))))
             - message: decision is immutable once set; only an approval may be followed
                 by a rejection
               rule: '!has(oldSelf.decision) || (has(self.decision) && (self.decision
@@ -800,6 +812,49 @@ spec:
                   AdoptedBy is the stuttgart-things.com/adopted-by annotation of the
                   order's XR, under the same rule as Owner.
                 type: string
+              capacity:
+                description: |-
+                  Capacity is where the order stands in its capacity pool; unset for an
+                  order without one (docs/adr/0010-wait-for-capacity.md).
+                properties:
+                  admittedAt:
+                    description: |-
+                      AdmittedAt is when it got its place in the pool. From then on it
+                      counts, until it is gone.
+                    format: date-time
+                    type: string
+                  deadline:
+                    description: Deadline is when a waiting order is cancelled (the
+                      pool's maxWait).
+                    format: date-time
+                    type: string
+                  demand:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: Demand is what the order takes from it.
+                    type: object
+                  pool:
+                    description: Pool is the ManagementCluster's spec.capacity pool.
+                    type: string
+                  position:
+                    description: Position in the pool's queue while it waits, from
+                      1.
+                    type: integer
+                  reason:
+                    description: Reason is what it waits for.
+                    type: string
+                  waitingSince:
+                    description: WaitingSince is when it started to wait; unset when
+                      it never did.
+                    format: date-time
+                    type: string
+                required:
+                - pool
+                type: object
               change:
                 description: |-
                   Change is where the latest change stands
@@ -857,6 +912,7 @@ spec:
                     enum:
                     - Ordered
                     - Placed
+                    - WaitingForCapacity
                     - PROpen
                     - Merged
                     - Applied
@@ -1051,6 +1107,8 @@ spec:
                       - Extended
                       - ExpiryWithdrawn
                       - ExpiryReminder
+                      - WaitingForCapacity
+                      - CapacityAvailable
                       type: string
                     message:
                       type: string
@@ -1060,6 +1118,7 @@ spec:
                       enum:
                       - Ordered
                       - Placed
+                      - WaitingForCapacity
                       - PROpen
                       - Merged
                       - Applied
@@ -1164,6 +1223,7 @@ spec:
                 enum:
                 - Ordered
                 - Placed
+                - WaitingForCapacity
                 - PROpen
                 - Merged
                 - Applied
@@ -1323,6 +1383,7 @@ spec:
                     enum:
                     - Ordered
                     - Placed
+                    - WaitingForCapacity
                     - PROpen
                     - Merged
                     - Applied

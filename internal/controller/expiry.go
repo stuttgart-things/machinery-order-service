@@ -118,6 +118,10 @@ func (r *OrderReconciler) expire(ctx context.Context, o *v1alpha1.Order) (bool, 
 // warnAt is when o is warned about its expiry, nil when it is not: only
 // an order whose spec.lifetime is what runs out, once per expiry.
 func warnAt(o *v1alpha1.Order, warnBefore time.Duration) *time.Time {
+	if o.Status.Capacity != nil && firstReady(o) == nil {
+		// Its lifetime counts anew once it is Ready (startLifetime).
+		return nil
+	}
 	if o.Spec.Lifetime == nil || !o.ExpiresByLifetime() || warnBefore <= 0 || !expiryArmed(o) {
 		return nil
 	}

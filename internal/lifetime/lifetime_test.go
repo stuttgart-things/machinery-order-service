@@ -119,3 +119,27 @@ func TestIntakeAndExtend(t *testing.T) {
 		t.Error("nil lifetime extended")
 	}
 }
+
+func TestStart(t *testing.T) {
+	intake := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	at := func(h int) metav1.Time { return metav1.NewTime(intake.Add(time.Duration(h) * time.Hour)) }
+	limit := at(48)
+	lt := &v1alpha1.OrderLifetime{Requested: metav1.Duration{Duration: 24 * time.Hour}, ExpiresAt: at(24), Limit: &limit}
+	if !lifetime.Start(lt, at(10).Time) || !lt.ExpiresAt.Equal(ptr(at(34))) || !lt.Limit.Equal(ptr(at(58))) {
+		t.Fatalf("after the wait: %+v", lt)
+	}
+	if lifetime.Start(lt, at(10).Time) || lifetime.Start(lt, at(9).Time) {
+		t.Error("the same or an earlier start changed it")
+	}
+	// extended while it was built: the further end stays
+	lt.Extensions = []v1alpha1.LifetimeExtension{{From: at(34), To: at(50)}}
+	lt.ExpiresAt = at(50)
+	if !lifetime.Start(lt, at(12).Time) || !lt.ExpiresAt.Equal(ptr(at(50))) || !lt.Limit.Equal(ptr(at(60))) {
+		t.Errorf("Ready after an extension: %+v", lt)
+	}
+	if lifetime.Start(nil, intake) {
+		t.Error("no lifetime")
+	}
+}
+
+func ptr(t metav1.Time) *metav1.Time { return &t }

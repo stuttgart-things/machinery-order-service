@@ -41,6 +41,8 @@ func ExtendRefused(o *v1alpha1.Order) string {
 		return "the order has no lifetime"
 	case o.Status.Phase.Terminal():
 		return fmt.Sprintf("the order is %s", o.Status.Phase)
+	case o.LifetimePaused():
+		return "the order waits for capacity; its lifetime starts after that"
 	case o.TornDown() || o.Status.Phase == v1alpha1.PhaseTearingDown:
 		return "the order is torn down already"
 	case o.Status.Phase == v1alpha1.PhaseTeardownPROpen && !ExpiryTeardown(o):

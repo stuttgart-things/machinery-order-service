@@ -193,6 +193,17 @@ API (`apiRunnable`, every replica).
   `lifetimeNotes` (events `Extended`, `ExpiryWarning`), `withdrawExpiry`
   (an extension closes the service's open expiry teardown, `ExpiryWithdrawn`),
   `remindExpiry` (`ExpiryReminder`, 24h, at most 3).
+- Capacity (ADR 0010, step 1): `internal/capacity` (ManagementCluster
+  `spec.capacity.pools`: `Pool`, `Demand`, `Holds` = counts, `Count`,
+  `Decide` = fits and is first in the queue, `ChangeRefused`, `Infos`).
+  Controller `capacity.go`: `admit` before the delivery in `Placed` and in
+  `WaitingForCapacity`; the place (`status.capacity.admittedAt`) is stored
+  before anything goes to git, and orders are read past the cache
+  (`APIReader`). It relies on one reconcile at a time by the leader: do not
+  raise MaxConcurrentReconciles without a lock per pool. `startLifetime`
+  counts `spec.lifetime` anew (`lifetime.Start`, CEL: `limit` moves only with
+  a later `startedAt`) after the wait and at the first Ready;
+  `Order.LifetimePaused`. Intake (`api.capacity`) refuses what never fits.
 - `internal/targetclusters` - who may name which clusters in an order's
   cluster parameters (#106; `clusters` of xr-minio-bucket): ManagementCluster
   `spec.targetClusters` (`parameters`, default `[clusters]`; `rules` with

@@ -46,6 +46,7 @@ on the base branch.
 |---|---|
 | `Ordered` | accepted |
 | `Placed` | pinned to `spec.placement.managementCluster` |
+| `WaitingForCapacity` | only in a capacity pool ([Capacity](#capacity)): the order does not fit now and waits its turn, nothing is in git yet. Back to `Placed`, and on, once it fits |
 | `PROpen` | files on branch `vm-<name>`, pull request open |
 | `Merged` | merged; `status.delivery.mergeSHA` |
 | `Applied` | the cluster's Flux Kustomization is at or past the merge |
@@ -78,7 +79,7 @@ on the base branch.
 | `POST` | `/api/v1/adopt` | `{"managementCluster", "path", "owner", "template", "parameters", "reason", "dryRun"}` → 201 (dry run 200) `{"orderID", "path", "kind", "name", "scope", "template", "owner", "added"}`. Admins only, and only where the cluster opens it: `spec.adoptKinds` (empty = off, 403) and a file in `spec.adoptPaths`. Takes over the hand-written XR in `path` as an order: a pull request `adopt/<xr>` adds only the `order-id` label and annotation, the `template` and `adopted-by` annotations and, when the file names none, `owner` (then required in the request). `template` optional (checked: its rendered XR must be of the XR's kind), else `adopted:<Kind>`. Refused: `spec.adoptExclude` of the cluster (403), a kind outside `allowedKinds`, an XR with an order-id already (409), a file in the orders directory ([ADR 0004](docs/adr/0004-recover-adopt.md)) |
 | `GET` | `/api/v1/templates` | `{"kind": "TemplateList", "items": [...]}`: the templates the caller may order, each with `managementClusters` and `placement` ([Template catalog](#template-catalog)). 401 without a bearer token |
 | `GET` | `/api/v1/templates/{name}` | one template's effective schema for the caller plus `managementClusters` and `placement`. claim-machinery-api's 4xx as it is; 404 when the caller may not order it (`mayOrder: false`) or no management cluster takes it |
-| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge", "approval", "targetClusters", "lifetime", "allowedKinds", "orderRoles", "placementPriority", "open"}]}`: where orders can go, whether the cluster is healthy, what it can build, who may auto-merge what, and whether the caller may order there (`open`, [Placement](#placement)) |
+| `GET` | `/api/v1/management-clusters` | `{"items": [{"name", "lab", "cordoned", "ready", "readyMessage", "conditions", "checkedAt", "capabilities", "repository", "ordersPath", "autoMerge", "approval", "targetClusters", "lifetime", "capacity", "allowedKinds", "orderRoles", "placementPriority", "open"}]}`: where orders can go, whether the cluster is healthy, what it can build, who may auto-merge what, and whether the caller may order there (`open`, [Placement](#placement)) |
 | `GET` | `/ui/` | **My orders**, live through SSE |
 | `GET` | `/ui/?scope=all` | **All orders** (admins) or **All I may see** (own + the teams', ADR 0001), with orderer and group; `group=<group>` (or `-` for none) keeps one group, `sort=group` groups the rows. Group = the order's `owner`, else the orderer's groups at order time |
 | `GET` | `/ui/orders/{id}` | **Order detail**: timeline, files, PR/commit, order ID, Cancel, Approve/Reject (only for callers who may), Tear down (a human merges), Dismiss (`Failed`/`Cancelled`). Each action shows a refusal (4xx/5xx) with its reason in the form. The lists leave `Dismissed` orders out |
@@ -261,7 +262,7 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   `cancel`, `rendered` (set by the API at intake), `autoMerge.{rule, expiresAt}` (set at
   intake when the order asked for auto-merge and a rule allowed it;
   `expiresAt` when the rule has a `maxLifetime`) and
-  `lifetime.{requested, source, rule, expiresAt, limit, extensions[]}` (set at intake, [Lifetime](#lifetime); only `expiresAt` moves, later, up to `limit`) and
+  `lifetime.{requested, source, rule, expiresAt, limit, extensions[]}` (set at intake, [Lifetime](#lifetime); only `expiresAt` moves, later, up to `limit`; with a capacity pool the service starts it anew, `startedAt`, [Capacity](#capacity)) and
   `teardown.{attempt, requestedBy, requestedAt, reason, autoMerge.rule, decision}` (set
   by the teardown endpoint; `decision` by approve/reject in `TeardownPROpen`) and `decision.{decision, by, at, rule, comment,
   commitSHA}` (set by approve/reject, [Approval](#approval)).
@@ -269,7 +270,9 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   except that an approval may be followed by a rejection. History entries
   may carry an `event` (`AwaitingApproval`, `Approved`, `Rejected`,
   `TeardownAwaitingApproval`, `TeardownApproved`, `TeardownRejected`,
-  `ExpiryWarning`, `Extended`, `ExpiryWithdrawn`, `ExpiryReminder`).
+  `ExpiryWarning`, `Extended`, `ExpiryWithdrawn`, `ExpiryReminder`,
+  `WaitingForCapacity`, `CapacityAvailable`).
+  `status.capacity.{pool, demand, waitingSince, deadline, position, reason, admittedAt}` is its place in a pool ([Capacity](#capacity)).
   `status.expiresAt` is when the order runs out (lifetime or `maxLifetime`).
 - **ManagementCluster** (cluster-scoped): `gitops.{repository, baseBranch,
   ordersPath}` (an order's XR file is `<ordersPath>/<name>-<kind>.yaml`,
@@ -290,6 +293,7 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   (`actions`: `order`, `teardown`, `change`; empty = `[order]`; `maxLifetime` needs `teardown`),
   `approval.{method, rules[].{name, users, groups, templates, actions}}` (`actions`: `order`, `teardown`, `change`; empty = `[order]`; [Approval](#approval)),
   `lifetime.{default, max, warnBefore, rules[].{name, users, groups, templates, default, max}}` ([Lifetime](#lifetime)),
+  `capacity.pools[].{name, match, total, demand, whenFull, maxWait}` ([Capacity](#capacity)),
   `cordoned`, `allowedKinds` (below), `orderRoles` and `placementPriority` ([Placement](#placement)), `adoptKinds` (kinds `POST /api/v1/adopt` may take; empty = adopt off), `adoptPaths` (directories of the hand-written XRs: adopt takes files from there, recovery reads them too), `adoptExclude` (XR names adopt refuses), ADR 0004. Status: the health conditions below,
   `checkedAt`, `observedGeneration`, `capabilities` (below).
 
@@ -638,7 +642,61 @@ closes that pull request again. Extending within `warnBefore` sends no second
 The lifetime counts from the intake, not from Ready: approval and build
 use up part of it. That does not matter for days (the usual 7d), but a
 lifetime of minutes can run out while the order is still being built;
-ask for enough, or extend.
+ask for enough, or extend. Orders in a [capacity pool](#capacity) are the
+exception: theirs starts anew after the wait and at the first Ready.
+
+## Capacity
+
+What orders build shares hardware. A pool says how much they may take
+together; an order that does not fit now is accepted and waits
+([ADR 0010](docs/adr/0010-wait-for-capacity.md)). Without a pool nothing
+changes.
+
+```yaml
+spec:
+  capacity:
+    pools:                       # the first one that matches an order applies
+      - name: kata-labul
+        match:
+          templates: [micro-vm]
+          parameters: {cluster: kata-labul}   # optional, exact values
+        total: {memory: 26Gi, disk: 140Gi}    # for the orders; keep a reserve
+        demand:
+          parameter: size                     # what says how big an order is
+          values:
+            S: {memory: 4Gi, disk: 20Gi}
+            M: {memory: 8Gi, disk: 40Gi}
+        whenFull: wait                        # default; reject = refuse it
+        maxWait: 24h                          # default; then it is cancelled
+```
+
+- **It counts, it does not measure.** The service adds up the demand of its
+  own orders. An order counts from the moment it gets its place until it is
+  `Deleted`, `Cancelled` or `Dismissed`; one that `Failed` after its merge
+  still counts. Orders from before the pool, recovered and adopted ones count
+  too. Whatever else runs there must be left out of `total`.
+- **First come, first served.** A small order does not pass a larger one that
+  waits. `status.capacity` and the UI show the position and what is missing;
+  no time is promised. Going on needs nobody: the service looks again every
+  `PR_POLL_INTERVAL`.
+- **Nothing is in git while it waits**, so cancelling leaves nothing behind.
+- **Refused at once** (409, no Order): an order larger than the pool, a size
+  without an entry in `demand.values`, and with `whenFull: reject` one that
+  does not fit now. If an order that already counts has no entry, the pool is
+  not ready and refuses all its orders until the configuration is right.
+- **A change** ([ADR 0009](docs/adr/0009-change-an-order.md)) that takes more must fit now and
+  must not pass a waiting order, else 409; it does not queue.
+- **Lifetime**: it does not run while the order waits. It starts anew when the
+  order gets its place and once more when it is Ready for the first time;
+  `max` moves along. An auto-merge rule's `maxLifetime` still counts from the
+  intake.
+- **Messages**: one when it starts to wait, one when it goes on, and the usual
+  one when it is cancelled.
+
+`GET /api/v1/management-clusters` (`capacity`) and gRPC
+`ListManagementClusters` list the pools with `total`, `used`, `free` and
+`waiting`. An Order that waited when its status was lost (a restore from a
+backup) ends `Failed`, as any order without a trace in git: order it again.
 
 ## Approval
 

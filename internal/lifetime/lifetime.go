@@ -231,3 +231,38 @@ func Extend(lt *v1alpha1.OrderLifetime, requested string, until *time.Time, now 
 	}
 	return to, nil
 }
+
+// Start counts lifetime lt anew from at (docs/adr/0010-wait-for-capacity.md):
+// expiresAt is at least at plus the requested lifetime, limit moves by the
+// same time the start moves. An extension made before is kept when it
+// reaches further. It reports whether lt changed; a start not after the
+// current one changes nothing.
+func Start(lt *v1alpha1.OrderLifetime, at time.Time) bool {
+	at = at.Truncate(time.Second)
+	if lt == nil || (lt.StartedAt != nil && !at.After(lt.StartedAt.Time)) {
+		return false
+	}
+	var from time.Time
+	switch {
+	case lt.StartedAt != nil:
+		from = lt.StartedAt.Time
+	case len(lt.Extensions) > 0:
+		from = lt.Extensions[0].From.Add(-lt.Requested.Duration)
+	default:
+		from = lt.ExpiresAt.Add(-lt.Requested.Duration)
+	}
+	started := metav1.NewTime(at)
+	lt.StartedAt = &started
+	moved := at.Sub(from)
+	if moved <= 0 {
+		return true
+	}
+	if e := at.Add(lt.Requested.Duration); e.After(lt.ExpiresAt.Time) {
+		lt.ExpiresAt = metav1.NewTime(e)
+	}
+	if lt.Limit != nil {
+		limit := metav1.NewTime(lt.Limit.Add(moved))
+		lt.Limit = &limit
+	}
+	return true
+}

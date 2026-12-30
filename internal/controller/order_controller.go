@@ -4,10 +4,14 @@
 // #31); an order waits in Ordered/Placed while its cluster is not ready:
 //
 //	Ordered → Placed → PROpen → Merged → Applied → Building → Ready
-//	                     └→ Cancelled (cancel, reject, or the PR closed unmerged)
+//	           │         └→ Cancelled (cancel, reject, or the PR closed unmerged)
+//	           └⇄ WaitingForCapacity → Cancelled (waited too long)
 //	Failed: the order cannot go on as it is (bad parameters, a taken name)
 //	Dismissed: a Failed or Cancelled order with nothing left, closed through
 //	the API (POST /api/v1/orders/{id}/dismiss); the controller leaves it alone
+//
+// An order in a capacity pool (docs/adr/0010-wait-for-capacity.md) that
+// does not fit waits before its delivery (capacity.go).
 //
 // An order approved through the API (spec.decision, docs/adr/0007-approval.md)
 // is merged by the service once its checks pass, like an auto-merge.
@@ -208,6 +212,9 @@ func (r *OrderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		}
 	}
 
+	if changed, err := r.startLifetime(ctx, o); err != nil || changed {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
 	if changed, err := r.expire(ctx, o); err != nil || changed {
 		// The spec update brings the order back with the teardown.
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -310,7 +317,9 @@ func (r *OrderReconciler) step(ctx context.Context, o *v1alpha1.Order) (ctrl.Res
 	for {
 		phase := o.Status.Phase
 		res, err := r.advance(ctx, o)
-		if err != nil || o.Status.Phase == phase || o.Status.Phase.Terminal() {
+		if err != nil || o.Status.Phase == phase || o.Status.Phase.Terminal() ||
+			phase == v1alpha1.PhaseWaitingForCapacity {
+			// Leaving the queue is stored before the delivery (admit).
 			return res, err
 		}
 	}
@@ -361,7 +370,34 @@ func (r *OrderReconciler) advance(ctx context.Context, o *v1alpha1.Order) (ctrl.
 			o.Status.Message = "waiting: " + why
 			return ctrl.Result{RequeueAfter: r.PRPoll}, nil
 		}
+		if done, res, err := r.admit(ctx, o, mc); err != nil || !done {
+			return res, err
+		}
 		return r.deliver(ctx, o)
+
+	case v1alpha1.PhaseWaitingForCapacity:
+		if why := cancelNote(o); why != "" {
+			SetPhase(o, v1alpha1.PhaseCancelled, why+" while waiting for capacity")
+			return ctrl.Result{}, nil
+		}
+		now := time.Now()
+		if gaveUp(o, now) {
+			return ctrl.Result{}, nil
+		}
+		mc, err := r.cluster(ctx, o.Spec.Placement.ManagementCluster)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if mc.Spec.Cordoned {
+			o.Status.Message = fmt.Sprintf("waiting: ManagementCluster %s is cordoned", mc.Name)
+			return r.untilDeadline(o, now), nil
+		}
+		if blocked, why := clusterhealth.Blocking(mc, now); blocked {
+			o.Status.Message = "waiting: " + why
+			return r.untilDeadline(o, now), nil
+		}
+		_, res, err := r.admit(ctx, o, mc)
+		return res, err
 
 	case v1alpha1.PhasePROpen:
 		return r.followPR(ctx, o)
@@ -557,7 +593,11 @@ func (r *OrderReconciler) deliver(ctx context.Context, o *v1alpha1.Order) (ctrl.
 		if lt.Limit != nil {
 			body += " up to " + rfc(*lt.Limit)
 		}
-		body += "). Then the service asks for its teardown.\n"
+		body += "). Then the service asks for its teardown."
+		if o.Status.Capacity != nil {
+			body += " It counts anew once the order is Ready."
+		}
+		body += "\n"
 	}
 	// only rules for orders: a cluster that approves only teardowns or
 	// changes lets a human merge the order's pull request

@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -314,6 +315,75 @@ type TargetClusterRule struct {
 	Templates []string `json:"templates,omitempty"`
 }
 
+// Resources are amounts by name, e.g. memory: 8Gi, disk: 40Gi. The names are
+// free; a demand may only use names of the pool's total.
+type Resources map[string]resource.Quantity
+
+// Capacity are the capacity pools of a cluster
+// (docs/adr/0010-wait-for-capacity.md).
+type Capacity struct {
+	// Pools: the first one matching an order applies.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=32
+	Pools []CapacityPool `json:"pools,omitempty"`
+}
+
+// What a pool does with an order that does not fit now.
+const (
+	WhenFullWait   = "wait"
+	WhenFullReject = "reject"
+)
+
+// CapacityPool is what a group of orders shares. The service counts the
+// demand of its own orders against Total; it measures nothing.
+type CapacityPool struct {
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Match says which orders the pool is for.
+	Match CapacityMatch `json:"match"`
+	// Total is what the orders may take together: what is there, minus
+	// everything else that uses it and a reserve.
+	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=16
+	Total Resources `json:"total"`
+	// Demand is what one order takes.
+	Demand CapacityDemand `json:"demand"`
+	// WhenFull: wait (the order waits its turn) or reject (it is refused).
+	// +kubebuilder:validation:Enum=wait;reject
+	// +kubebuilder:default=wait
+	// +optional
+	WhenFull string `json:"whenFull,omitempty"`
+	// MaxWait is how long an order waits at most; then it is cancelled.
+	// +kubebuilder:default="24h"
+	// +optional
+	MaxWait *metav1.Duration `json:"maxWait,omitempty"`
+}
+
+// CapacityMatch selects orders.
+type CapacityMatch struct {
+	// Templates are the templates of the orders.
+	// +kubebuilder:validation:MinItems=1
+	Templates []string `json:"templates"`
+	// Parameters the order must have, with exactly these values (defaults
+	// filled in by the template or the profile count).
+	// +optional
+	Parameters map[string]string `json:"parameters,omitempty"`
+}
+
+// CapacityDemand is the demand by the value of one parameter.
+type CapacityDemand struct {
+	// Parameter is the parameter that says how big the order is, e.g. size.
+	// +kubebuilder:validation:MinLength=1
+	Parameter string `json:"parameter"`
+	// Values is the demand per value. An order with a value that is not
+	// listed is refused: nothing uncounted gets in.
+	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=32
+	Values map[string]Resources `json:"values"`
+}
+
 // ManagementClusterSpec describes a cluster that applies orders: Flux pulls
 // its orders directory, Crossplane builds the XRs.
 type ManagementClusterSpec struct {
@@ -347,6 +417,11 @@ type ManagementClusterSpec struct {
 	// cluster parameters (#106). Unset: only admins may name a cluster.
 	// +optional
 	TargetClusters *TargetClusters `json:"targetClusters,omitempty"`
+	// Capacity limits how much the orders may take together; an order that
+	// does not fit waits (docs/adr/0010-wait-for-capacity.md). Unset: no
+	// limit.
+	// +optional
+	Capacity *Capacity `json:"capacity,omitempty"`
 	// Cordoned refuses new orders.
 	// +optional
 	Cordoned bool `json:"cordoned,omitempty"`

@@ -296,6 +296,8 @@ func eventMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what
 		return changeMessage(o, h, m, what)
 	case v1alpha1.EventExpiryWarning, v1alpha1.EventExtended, v1alpha1.EventExpiryReminder:
 		return lifetimeMessage(o, h, m, what)
+	case v1alpha1.EventWaitingForCapacity, v1alpha1.EventCapacityAvailable:
+		return capacityMessage(o, h, m, what)
 	default:
 		return m, false
 	}
@@ -329,6 +331,25 @@ func lifetimeMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, w
 		}
 	}
 	m.Tags = tags(o, h.Phase) + ",lifetime," + strings.ToLower(h.Event)
+	return m, true
+}
+
+// capacityMessage is the message of a capacity event
+// (docs/adr/0010-wait-for-capacity.md); its tags carry "capacity".
+func capacityMessage(o *v1alpha1.Order, h v1alpha1.PhaseTransition, m Message, what string) (Message, bool) {
+	m.Severity = "info"
+	switch h.Event {
+	case v1alpha1.EventWaitingForCapacity:
+		m.Title = fmt.Sprintf("Order %s waits for capacity", o.Name)
+		m.Message = fmt.Sprintf("%s is %s. It goes on by itself once it fits; you can cancel it until then.", what, h.Message)
+		if c := o.Status.Capacity; c != nil && c.Deadline != nil {
+			m.Message += fmt.Sprintf(" Without capacity by %s it is cancelled.", c.Deadline.UTC().Format(time.RFC3339))
+		}
+	case v1alpha1.EventCapacityAvailable:
+		m.Title = fmt.Sprintf("Order %s goes on", o.Name)
+		m.Message = fmt.Sprintf("%s: %s.", what, h.Message)
+	}
+	m.Tags = tags(o, h.Phase) + ",capacity," + strings.ToLower(h.Event)
 	return m, true
 }
 

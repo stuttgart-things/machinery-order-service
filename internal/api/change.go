@@ -16,6 +16,7 @@ import (
 
 	"github.com/stuttgart-things/machinery-order-service/api/v1alpha1"
 	"github.com/stuttgart-things/machinery-order-service/internal/automerge"
+	"github.com/stuttgart-things/machinery-order-service/internal/capacity"
 	"github.com/stuttgart-things/machinery-order-service/internal/change"
 	"github.com/stuttgart-things/machinery-order-service/internal/intake"
 	"github.com/stuttgart-things/machinery-order-service/internal/resizerun"
@@ -127,6 +128,16 @@ func (s *Server) Change(ctx context.Context, c *Caller, id string, req ChangeReq
 		return http.StatusBadGateway, ErrorResponse{Error: "reading the order's files: " + err.Error()}
 	} else if why != "" {
 		return http.StatusConflict, ErrorResponse{Error: "change refused: " + why}
+	}
+
+	if mc.Spec.Capacity != nil {
+		all, err := s.orders(ctx)
+		if err != nil {
+			return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
+		}
+		if why := capacity.ChangeRefused(mc, o, plan.Rendered, all, time.Now()); why != "" {
+			return http.StatusConflict, ErrorResponse{Error: "change refused: " + why}
+		}
 	}
 
 	by := req.RequestedBy
