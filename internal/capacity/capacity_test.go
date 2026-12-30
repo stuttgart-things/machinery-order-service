@@ -2,6 +2,7 @@ package capacity
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestDecide(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return Decide(mc, p, &o, d, append(others, o), t0)
+		return Decide(mc, p, &o, d, append(slices.Clone(others), o), t0)
 	}
 
 	if d := decide(order(9, "M", v1alpha1.PhasePlaced), three[:2]...); !d.Admit {
