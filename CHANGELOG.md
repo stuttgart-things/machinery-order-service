@@ -1,3 +1,10 @@
+# [0.44.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.43.0...v0.44.0) (2026-12-30)
+
+
+### Features
+
+* **api:** list the orders of the caller's teams (?team=true) ([#132](https://github.com/stuttgart-things/machinery-order-service/issues/132)) ([d1fe5c8](https://github.com/stuttgart-things/machinery-order-service/commit/d1fe5c8da2c64e0c55277d3cd1f7c76bc5dbfd08))
+
 # [0.43.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.42.0...v0.43.0) (2026-12-30)
 
 
