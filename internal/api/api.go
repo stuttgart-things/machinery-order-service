@@ -723,7 +723,7 @@ func (s *Server) Create(ctx context.Context, c *Caller, req CreateRequest) (int,
 			o.Spec.AutoMerge.ExpiresAt = &exp
 		}
 	}
-	pol := lifetime.Resolve(mc.Spec.Lifetime, requestedBy, requestedByGroups, req.Template)
+	pol := lifetime.Resolve(mc.Spec.Lifetime, requestedBy, requestedByGroups, req.Template, automerge.Params(rd))
 	lt, err := lifetime.Intake(pol, req.Lifetime, time.Now())
 	if err != nil {
 		return http.StatusBadRequest, ErrorResponse{Error: err.Error(), Fields: map[string]string{"lifetime": err.Error()}}

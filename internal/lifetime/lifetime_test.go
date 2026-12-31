@@ -50,19 +50,48 @@ func TestResolve(t *testing.T) {
 			{Name: "short", Templates: []string{"bucket"}, Max: d("24h")},
 		},
 	}
-	if p := lifetime.Resolve(nil, "u", nil, "vm"); p != (lifetime.Policy{}) {
+	if p := lifetime.Resolve(nil, "u", nil, "vm", nil); p != (lifetime.Policy{}) {
 		t.Errorf("nil: %+v", p)
 	}
-	p := lifetime.Resolve(l, "user:default/a", []string{"group:default/dev"}, "vm")
+	p := lifetime.Resolve(l, "user:default/a", []string{"group:default/dev"}, "vm", nil)
 	if p.Rule != "dev" || p.Default != 72*time.Hour || p.Max != 720*time.Hour || p.WarnBefore != lifetime.DefaultWarnBefore {
 		t.Errorf("dev: %+v", p)
 	}
-	if p = lifetime.Resolve(l, "user:default/a", nil, "vm"); p.Rule != "" || p.Default != 168*time.Hour {
+	if p = lifetime.Resolve(l, "user:default/a", nil, "vm", nil); p.Rule != "" || p.Default != 168*time.Hour {
 		t.Errorf("no group: %+v", p)
 	}
 	// a rule without users and groups matches everybody; default capped by max
-	if p = lifetime.Resolve(l, "user:default/a", nil, "bucket"); p.Rule != "short" || p.Max != 24*time.Hour || p.Default != 24*time.Hour {
+	if p = lifetime.Resolve(l, "user:default/a", nil, "bucket", nil); p.Rule != "short" || p.Max != 24*time.Hour || p.Default != 24*time.Hour {
 		t.Errorf("bucket: %+v", p)
+	}
+}
+
+// TestResolveParameters: a rule with parameters covers only the orders that
+// have all of them; the next rule takes the others (stuttgart-things#6003).
+func TestResolveParameters(t *testing.T) {
+	l := &v1alpha1.Lifetime{
+		Default: d("168h"), Max: d("720h"),
+		Rules: []v1alpha1.LifetimeRule{
+			{Name: "sandbox", Templates: []string{"llm-key"}, Parameters: map[string]string{"type": "sandbox", "rotation": "0"}, Default: d("720h"), Max: d("8760h")},
+			{Name: "key", Templates: []string{"llm-key"}, Default: d("0s"), Max: d("8760h")},
+		},
+	}
+	for _, tc := range []struct {
+		template string
+		params   map[string]any
+		rule     string
+		want     time.Duration
+	}{
+		{"llm-key", map[string]any{"type": "sandbox", "rotation": float64(0)}, "sandbox", 720 * time.Hour},
+		{"llm-key", map[string]any{"type": "sandbox", "rotation": float64(1)}, "key", 0},
+		{"llm-key", map[string]any{"type": "app", "rotation": float64(0)}, "key", 0},
+		{"llm-key", map[string]any{"type": "sandbox"}, "key", 0},
+		{"llm-key", nil, "key", 0},
+		{"vm", map[string]any{"type": "sandbox", "rotation": float64(0)}, "", 168 * time.Hour},
+	} {
+		if p := lifetime.Resolve(l, "user:default/a", nil, tc.template, tc.params); p.Rule != tc.rule || p.Default != tc.want {
+			t.Errorf("%s %v: %+v", tc.template, tc.params, p)
+		}
 	}
 }
 

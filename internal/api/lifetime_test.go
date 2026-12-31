@@ -116,6 +116,24 @@ func TestLifetime(t *testing.T) {
 		t.Errorf("human teardown: %d %v", code, out)
 	}
 
+	// a rule for one parameter value: only orders that have it
+	if err := s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
+		t.Fatal(err)
+	}
+	mc.Spec.Lifetime.Rules = []v1alpha1.LifetimeRule{{Name: "small", Parameters: map[string]string{"size": "small"}, Default: &metav1.Duration{Duration: 2 * day}}}
+	if err := s.c.Update(ctx, mc); err != nil {
+		t.Fatal(err)
+	}
+	for size, want := range map[string][2]any{"small": {"small", "48h0m0s"}, "medium": {nil, "168h0m0s"}} {
+		code, out = order(alice, map[string]any{"parameters": map[string]any{"name": "lt-" + size, "size": size, "owner": "group:default/ai-personas"}})
+		if code != 201 {
+			t.Fatalf("%s: %d %v", size, code, out)
+		}
+		if lt := out["spec"].(map[string]any)["lifetime"].(map[string]any); lt["rule"] != want[0] || lt["requested"] != want[1] {
+			t.Errorf("%s: lifetime %v, want %v", size, lt, want)
+		}
+	}
+
 	// without a policy and a lifetime: no expiry, nothing to extend
 	if err := s.c.Get(ctx, client.ObjectKey{Name: "machinery"}, mc); err != nil {
 		t.Fatal(err)

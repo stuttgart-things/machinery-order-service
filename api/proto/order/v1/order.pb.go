@@ -2400,13 +2400,15 @@ func (x *LifetimePolicy) GetRules() []*LifetimeRule {
 }
 
 type LifetimeRule struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Users         []string               `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"`
-	Groups        []string               `protobuf:"bytes,3,rep,name=groups,proto3" json:"groups,omitempty"`
-	Templates     []string               `protobuf:"bytes,4,rep,name=templates,proto3" json:"templates,omitempty"`
-	Default       string                 `protobuf:"bytes,5,opt,name=default,proto3" json:"default,omitempty"`
-	Max           string                 `protobuf:"bytes,6,opt,name=max,proto3" json:"max,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Name      string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Users     []string               `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"`
+	Groups    []string               `protobuf:"bytes,3,rep,name=groups,proto3" json:"groups,omitempty"`
+	Templates []string               `protobuf:"bytes,4,rep,name=templates,proto3" json:"templates,omitempty"`
+	Default   string                 `protobuf:"bytes,5,opt,name=default,proto3" json:"default,omitempty"`
+	Max       string                 `protobuf:"bytes,6,opt,name=max,proto3" json:"max,omitempty"`
+	// parameters the order must have, with exactly these values.
+	Parameters    map[string]string `protobuf:"bytes,7,rep,name=parameters,proto3" json:"parameters,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2481,6 +2483,13 @@ func (x *LifetimeRule) GetMax() string {
 		return x.Max
 	}
 	return ""
+}
+
+func (x *LifetimeRule) GetParameters() map[string]string {
+	if x != nil {
+		return x.Parameters
+	}
+	return nil
 }
 
 type Decision struct {
@@ -3810,14 +3819,20 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"\x03max\x18\x02 \x01(\tR\x03max\x12\x1f\n" +
 	"\vwarn_before\x18\x03 \x01(\tR\n" +
 	"warnBefore\x12,\n" +
-	"\x05rules\x18\x04 \x03(\v2\x16.order.v1.LifetimeRuleR\x05rules\"\x9a\x01\n" +
+	"\x05rules\x18\x04 \x03(\v2\x16.order.v1.LifetimeRuleR\x05rules\"\xa1\x02\n" +
 	"\fLifetimeRule\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05users\x18\x02 \x03(\tR\x05users\x12\x16\n" +
 	"\x06groups\x18\x03 \x03(\tR\x06groups\x12\x1c\n" +
 	"\ttemplates\x18\x04 \x03(\tR\ttemplates\x12\x18\n" +
 	"\adefault\x18\x05 \x01(\tR\adefault\x12\x10\n" +
-	"\x03max\x18\x06 \x01(\tR\x03max\"\xaf\x01\n" +
+	"\x03max\x18\x06 \x01(\tR\x03max\x12F\n" +
+	"\n" +
+	"parameters\x18\a \x03(\v2&.order.v1.LifetimeRule.ParametersEntryR\n" +
+	"parameters\x1a=\n" +
+	"\x0fParametersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xaf\x01\n" +
 	"\bDecision\x12\x1a\n" +
 	"\bdecision\x18\x01 \x01(\tR\bdecision\x12\x0e\n" +
 	"\x02by\x18\x02 \x01(\tR\x02by\x12*\n" +
@@ -3942,7 +3957,7 @@ func file_order_v1_order_proto_rawDescGZIP() []byte {
 	return file_order_v1_order_proto_rawDescData
 }
 
-var file_order_v1_order_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
+var file_order_v1_order_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
 var file_order_v1_order_proto_goTypes = []any{
 	(*CreateOrderRequest)(nil),             // 0: order.v1.CreateOrderRequest
 	(*GetOrderRequest)(nil),                // 1: order.v1.GetOrderRequest
@@ -3998,17 +4013,18 @@ var file_order_v1_order_proto_goTypes = []any{
 	nil,                                    // 51: order.v1.AutoMergeRule.ParametersEntry
 	nil,                                    // 52: order.v1.AutoMergeRule.ParameterPrefixesEntry
 	nil,                                    // 53: order.v1.Capacity.DemandEntry
-	nil,                                    // 54: order.v1.Live.InfoEntry
-	(*structpb.Struct)(nil),                // 55: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),          // 56: google.protobuf.Timestamp
+	nil,                                    // 54: order.v1.LifetimeRule.ParametersEntry
+	nil,                                    // 55: order.v1.Live.InfoEntry
+	(*structpb.Struct)(nil),                // 56: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),          // 57: google.protobuf.Timestamp
 }
 var file_order_v1_order_proto_depIdxs = []int32{
-	55, // 0: order.v1.CreateOrderRequest.parameters:type_name -> google.protobuf.Struct
+	56, // 0: order.v1.CreateOrderRequest.parameters:type_name -> google.protobuf.Struct
 	2,  // 1: order.v1.ListOrdersRequest.filter:type_name -> order.v1.OrderFilter
 	26, // 2: order.v1.ListOrdersResponse.orders:type_name -> order.v1.Order
 	2,  // 3: order.v1.WatchOrdersRequest.filter:type_name -> order.v1.OrderFilter
 	26, // 4: order.v1.OrderEvent.order:type_name -> order.v1.Order
-	56, // 5: order.v1.ExtendOrderRequest.until:type_name -> google.protobuf.Timestamp
+	57, // 5: order.v1.ExtendOrderRequest.until:type_name -> google.protobuf.Timestamp
 	15, // 6: order.v1.ListManagementClustersResponse.clusters:type_name -> order.v1.ManagementCluster
 	24, // 7: order.v1.ManagementCluster.auto_merge_rules:type_name -> order.v1.AutoMergeRule
 	17, // 8: order.v1.ManagementCluster.approval_rules:type_name -> order.v1.ApprovalRule
@@ -4019,13 +4035,13 @@ var file_order_v1_order_proto_depIdxs = []int32{
 	49, // 13: order.v1.CapacityPool.used:type_name -> order.v1.CapacityPool.UsedEntry
 	50, // 14: order.v1.CapacityPool.free:type_name -> order.v1.CapacityPool.FreeEntry
 	21, // 15: order.v1.ListTemplatesResponse.templates:type_name -> order.v1.Template
-	55, // 16: order.v1.Template.template:type_name -> google.protobuf.Struct
+	56, // 16: order.v1.Template.template:type_name -> google.protobuf.Struct
 	23, // 17: order.v1.Template.management_clusters:type_name -> order.v1.TemplateCluster
 	22, // 18: order.v1.Template.placement:type_name -> order.v1.Placement
 	51, // 19: order.v1.AutoMergeRule.parameters:type_name -> order.v1.AutoMergeRule.ParametersEntry
 	52, // 20: order.v1.AutoMergeRule.parameter_prefixes:type_name -> order.v1.AutoMergeRule.ParameterPrefixesEntry
-	56, // 21: order.v1.Order.created_at:type_name -> google.protobuf.Timestamp
-	55, // 22: order.v1.Order.parameters:type_name -> google.protobuf.Struct
+	57, // 21: order.v1.Order.created_at:type_name -> google.protobuf.Timestamp
+	56, // 22: order.v1.Order.parameters:type_name -> google.protobuf.Struct
 	39, // 23: order.v1.Order.teardown:type_name -> order.v1.Teardown
 	40, // 24: order.v1.Order.pull_request:type_name -> order.v1.PullRequest
 	41, // 25: order.v1.Order.xr_ref:type_name -> order.v1.XRRef
@@ -4036,71 +4052,72 @@ var file_order_v1_order_proto_depIdxs = []int32{
 	37, // 30: order.v1.Order.usage:type_name -> order.v1.Usage
 	32, // 31: order.v1.Order.decision:type_name -> order.v1.Decision
 	28, // 32: order.v1.Order.lifetime:type_name -> order.v1.Lifetime
-	56, // 33: order.v1.Order.expires_at:type_name -> google.protobuf.Timestamp
+	57, // 33: order.v1.Order.expires_at:type_name -> google.protobuf.Timestamp
 	27, // 34: order.v1.Order.capacity:type_name -> order.v1.Capacity
 	53, // 35: order.v1.Capacity.demand:type_name -> order.v1.Capacity.DemandEntry
-	56, // 36: order.v1.Capacity.waiting_since:type_name -> google.protobuf.Timestamp
-	56, // 37: order.v1.Capacity.deadline:type_name -> google.protobuf.Timestamp
-	56, // 38: order.v1.Capacity.admitted_at:type_name -> google.protobuf.Timestamp
-	56, // 39: order.v1.Lifetime.expires_at:type_name -> google.protobuf.Timestamp
-	56, // 40: order.v1.Lifetime.limit:type_name -> google.protobuf.Timestamp
+	57, // 36: order.v1.Capacity.waiting_since:type_name -> google.protobuf.Timestamp
+	57, // 37: order.v1.Capacity.deadline:type_name -> google.protobuf.Timestamp
+	57, // 38: order.v1.Capacity.admitted_at:type_name -> google.protobuf.Timestamp
+	57, // 39: order.v1.Lifetime.expires_at:type_name -> google.protobuf.Timestamp
+	57, // 40: order.v1.Lifetime.limit:type_name -> google.protobuf.Timestamp
 	29, // 41: order.v1.Lifetime.extensions:type_name -> order.v1.LifetimeExtension
-	56, // 42: order.v1.LifetimeExtension.at:type_name -> google.protobuf.Timestamp
-	56, // 43: order.v1.LifetimeExtension.from:type_name -> google.protobuf.Timestamp
-	56, // 44: order.v1.LifetimeExtension.to:type_name -> google.protobuf.Timestamp
+	57, // 42: order.v1.LifetimeExtension.at:type_name -> google.protobuf.Timestamp
+	57, // 43: order.v1.LifetimeExtension.from:type_name -> google.protobuf.Timestamp
+	57, // 44: order.v1.LifetimeExtension.to:type_name -> google.protobuf.Timestamp
 	31, // 45: order.v1.LifetimePolicy.rules:type_name -> order.v1.LifetimeRule
-	56, // 46: order.v1.Decision.at:type_name -> google.protobuf.Timestamp
-	36, // 47: order.v1.ListMessagesResponse.messages:type_name -> order.v1.Message
-	56, // 48: order.v1.Message.time:type_name -> google.protobuf.Timestamp
-	56, // 49: order.v1.Usage.rendered_at:type_name -> google.protobuf.Timestamp
-	38, // 50: order.v1.Usage.parts:type_name -> order.v1.UsagePart
-	40, // 51: order.v1.Teardown.pull_request:type_name -> order.v1.PullRequest
-	32, // 52: order.v1.Teardown.decision:type_name -> order.v1.Decision
-	54, // 53: order.v1.Live.info:type_name -> order.v1.Live.InfoEntry
-	56, // 54: order.v1.Live.observed_at:type_name -> google.protobuf.Timestamp
-	56, // 55: order.v1.Live.last_seen_at:type_name -> google.protobuf.Timestamp
-	56, // 56: order.v1.PhaseTransition.time:type_name -> google.protobuf.Timestamp
-	56, // 57: order.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
-	55, // 58: order.v1.Rendered.parameters:type_name -> google.protobuf.Struct
-	46, // 59: order.v1.Rendered.files:type_name -> order.v1.RenderedFile
-	56, // 60: order.v1.Rendered.rendered_at:type_name -> google.protobuf.Timestamp
-	25, // 61: order.v1.AutoMergeRule.ParametersEntry.value:type_name -> order.v1.StringList
-	25, // 62: order.v1.AutoMergeRule.ParameterPrefixesEntry.value:type_name -> order.v1.StringList
-	0,  // 63: order.v1.OrderService.CreateOrder:input_type -> order.v1.CreateOrderRequest
-	1,  // 64: order.v1.OrderService.GetOrder:input_type -> order.v1.GetOrderRequest
-	3,  // 65: order.v1.OrderService.ListOrders:input_type -> order.v1.ListOrdersRequest
-	5,  // 66: order.v1.OrderService.WatchOrders:input_type -> order.v1.WatchOrdersRequest
-	7,  // 67: order.v1.OrderService.CancelOrder:input_type -> order.v1.CancelOrderRequest
-	8,  // 68: order.v1.OrderService.TeardownOrder:input_type -> order.v1.TeardownOrderRequest
-	10, // 69: order.v1.OrderService.DismissOrder:input_type -> order.v1.DismissOrderRequest
-	11, // 70: order.v1.OrderService.ApproveOrder:input_type -> order.v1.ApproveOrderRequest
-	12, // 71: order.v1.OrderService.RejectOrder:input_type -> order.v1.RejectOrderRequest
-	9,  // 72: order.v1.OrderService.ExtendOrder:input_type -> order.v1.ExtendOrderRequest
-	33, // 73: order.v1.OrderService.ListMessages:input_type -> order.v1.ListMessagesRequest
-	35, // 74: order.v1.OrderService.MarkMessageRead:input_type -> order.v1.MarkMessageReadRequest
-	13, // 75: order.v1.OrderService.ListManagementClusters:input_type -> order.v1.ListManagementClustersRequest
-	18, // 76: order.v1.OrderService.ListTemplates:input_type -> order.v1.ListTemplatesRequest
-	20, // 77: order.v1.OrderService.GetTemplate:input_type -> order.v1.GetTemplateRequest
-	26, // 78: order.v1.OrderService.CreateOrder:output_type -> order.v1.Order
-	26, // 79: order.v1.OrderService.GetOrder:output_type -> order.v1.Order
-	4,  // 80: order.v1.OrderService.ListOrders:output_type -> order.v1.ListOrdersResponse
-	6,  // 81: order.v1.OrderService.WatchOrders:output_type -> order.v1.OrderEvent
-	26, // 82: order.v1.OrderService.CancelOrder:output_type -> order.v1.Order
-	26, // 83: order.v1.OrderService.TeardownOrder:output_type -> order.v1.Order
-	26, // 84: order.v1.OrderService.DismissOrder:output_type -> order.v1.Order
-	26, // 85: order.v1.OrderService.ApproveOrder:output_type -> order.v1.Order
-	26, // 86: order.v1.OrderService.RejectOrder:output_type -> order.v1.Order
-	26, // 87: order.v1.OrderService.ExtendOrder:output_type -> order.v1.Order
-	34, // 88: order.v1.OrderService.ListMessages:output_type -> order.v1.ListMessagesResponse
-	36, // 89: order.v1.OrderService.MarkMessageRead:output_type -> order.v1.Message
-	14, // 90: order.v1.OrderService.ListManagementClusters:output_type -> order.v1.ListManagementClustersResponse
-	19, // 91: order.v1.OrderService.ListTemplates:output_type -> order.v1.ListTemplatesResponse
-	21, // 92: order.v1.OrderService.GetTemplate:output_type -> order.v1.Template
-	78, // [78:93] is the sub-list for method output_type
-	63, // [63:78] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	54, // 46: order.v1.LifetimeRule.parameters:type_name -> order.v1.LifetimeRule.ParametersEntry
+	57, // 47: order.v1.Decision.at:type_name -> google.protobuf.Timestamp
+	36, // 48: order.v1.ListMessagesResponse.messages:type_name -> order.v1.Message
+	57, // 49: order.v1.Message.time:type_name -> google.protobuf.Timestamp
+	57, // 50: order.v1.Usage.rendered_at:type_name -> google.protobuf.Timestamp
+	38, // 51: order.v1.Usage.parts:type_name -> order.v1.UsagePart
+	40, // 52: order.v1.Teardown.pull_request:type_name -> order.v1.PullRequest
+	32, // 53: order.v1.Teardown.decision:type_name -> order.v1.Decision
+	55, // 54: order.v1.Live.info:type_name -> order.v1.Live.InfoEntry
+	57, // 55: order.v1.Live.observed_at:type_name -> google.protobuf.Timestamp
+	57, // 56: order.v1.Live.last_seen_at:type_name -> google.protobuf.Timestamp
+	57, // 57: order.v1.PhaseTransition.time:type_name -> google.protobuf.Timestamp
+	57, // 58: order.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
+	56, // 59: order.v1.Rendered.parameters:type_name -> google.protobuf.Struct
+	46, // 60: order.v1.Rendered.files:type_name -> order.v1.RenderedFile
+	57, // 61: order.v1.Rendered.rendered_at:type_name -> google.protobuf.Timestamp
+	25, // 62: order.v1.AutoMergeRule.ParametersEntry.value:type_name -> order.v1.StringList
+	25, // 63: order.v1.AutoMergeRule.ParameterPrefixesEntry.value:type_name -> order.v1.StringList
+	0,  // 64: order.v1.OrderService.CreateOrder:input_type -> order.v1.CreateOrderRequest
+	1,  // 65: order.v1.OrderService.GetOrder:input_type -> order.v1.GetOrderRequest
+	3,  // 66: order.v1.OrderService.ListOrders:input_type -> order.v1.ListOrdersRequest
+	5,  // 67: order.v1.OrderService.WatchOrders:input_type -> order.v1.WatchOrdersRequest
+	7,  // 68: order.v1.OrderService.CancelOrder:input_type -> order.v1.CancelOrderRequest
+	8,  // 69: order.v1.OrderService.TeardownOrder:input_type -> order.v1.TeardownOrderRequest
+	10, // 70: order.v1.OrderService.DismissOrder:input_type -> order.v1.DismissOrderRequest
+	11, // 71: order.v1.OrderService.ApproveOrder:input_type -> order.v1.ApproveOrderRequest
+	12, // 72: order.v1.OrderService.RejectOrder:input_type -> order.v1.RejectOrderRequest
+	9,  // 73: order.v1.OrderService.ExtendOrder:input_type -> order.v1.ExtendOrderRequest
+	33, // 74: order.v1.OrderService.ListMessages:input_type -> order.v1.ListMessagesRequest
+	35, // 75: order.v1.OrderService.MarkMessageRead:input_type -> order.v1.MarkMessageReadRequest
+	13, // 76: order.v1.OrderService.ListManagementClusters:input_type -> order.v1.ListManagementClustersRequest
+	18, // 77: order.v1.OrderService.ListTemplates:input_type -> order.v1.ListTemplatesRequest
+	20, // 78: order.v1.OrderService.GetTemplate:input_type -> order.v1.GetTemplateRequest
+	26, // 79: order.v1.OrderService.CreateOrder:output_type -> order.v1.Order
+	26, // 80: order.v1.OrderService.GetOrder:output_type -> order.v1.Order
+	4,  // 81: order.v1.OrderService.ListOrders:output_type -> order.v1.ListOrdersResponse
+	6,  // 82: order.v1.OrderService.WatchOrders:output_type -> order.v1.OrderEvent
+	26, // 83: order.v1.OrderService.CancelOrder:output_type -> order.v1.Order
+	26, // 84: order.v1.OrderService.TeardownOrder:output_type -> order.v1.Order
+	26, // 85: order.v1.OrderService.DismissOrder:output_type -> order.v1.Order
+	26, // 86: order.v1.OrderService.ApproveOrder:output_type -> order.v1.Order
+	26, // 87: order.v1.OrderService.RejectOrder:output_type -> order.v1.Order
+	26, // 88: order.v1.OrderService.ExtendOrder:output_type -> order.v1.Order
+	34, // 89: order.v1.OrderService.ListMessages:output_type -> order.v1.ListMessagesResponse
+	36, // 90: order.v1.OrderService.MarkMessageRead:output_type -> order.v1.Message
+	14, // 91: order.v1.OrderService.ListManagementClusters:output_type -> order.v1.ListManagementClustersResponse
+	19, // 92: order.v1.OrderService.ListTemplates:output_type -> order.v1.ListTemplatesResponse
+	21, // 93: order.v1.OrderService.GetTemplate:output_type -> order.v1.Template
+	79, // [79:94] is the sub-list for method output_type
+	64, // [64:79] is the sub-list for method input_type
+	64, // [64:64] is the sub-list for extension type_name
+	64, // [64:64] is the sub-list for extension extendee
+	0,  // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_order_v1_order_proto_init() }
@@ -4114,7 +4131,7 @@ func file_order_v1_order_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_order_v1_order_proto_rawDesc), len(file_order_v1_order_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   55,
+			NumMessages:   56,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

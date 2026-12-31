@@ -23,9 +23,12 @@ spec:
       - name: dev-vms
         groups: [group:default/dev]   # users/groups empty = every orderer
         templates: [xr-native-vm-labul]
+        parameters: {size: small}     # exactly these rendered values; empty = any
         default: 72h
         max: 336h
 ```
+
+`parameters` came later (stuttgart-things#6003): one template can build things that should live differently long, such as an LLM key for an app and one for a sandbox. It compares like a capacity pool's `match.parameters` (ADR 0010).
 
 A lifetime rule grants nothing, so unlike auto-merge and approval rules one without users and groups matches every orderer. The CRD refuses a `default` above `max`. The policy lives in git like the cluster's other rules; `GET /api/v1/management-clusters` (and gRPC `ListManagementClusters`) lists it, so clients can show the default and the maximum.
 

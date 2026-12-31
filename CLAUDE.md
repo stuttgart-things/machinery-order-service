@@ -184,7 +184,7 @@ API (`apiRunnable`, every replica).
   (claim-machinery-api v0.52.0+ answers the values it rendered with, profile
   and template defaults included; `render.Client.RenderEffective`).
 - Lifetime (#30, ADR 0008): `internal/lifetime` (`Resolve` the MC's
-  `spec.lifetime` policy, `Intake`, `Extend`, `ParseDuration` with `d`/`w`),
+  `spec.lifetime` policy, rules also by rendered `parameters`; `Intake`, `Extend`, `ParseDuration` with `d`/`w`),
   Order `spec.lifetime` (CEL: only `expiresAt` moves, later, up to `limit`),
   `Order.ExpiresAt` = earlier of lifetime and `autoMerge.expiresAt`
   (`status.expiresAt`). `internal/api/extend.go` (`POST .../extend`, gRPC

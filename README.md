@@ -292,7 +292,7 @@ Group `order.machinery.stuttgart-things.com/v1alpha1`, CRDs in
   `autoMerge.{method, rules[].{name, users, groups, templates, parameters, parameterPrefixes, actions, maxLifetime}}`
   (`actions`: `order`, `teardown`, `change`; empty = `[order]`; `maxLifetime` needs `teardown`),
   `approval.{method, rules[].{name, users, groups, templates, actions}}` (`actions`: `order`, `teardown`, `change`; empty = `[order]`; [Approval](#approval)),
-  `lifetime.{default, max, warnBefore, rules[].{name, users, groups, templates, default, max}}` ([Lifetime](#lifetime)),
+  `lifetime.{default, max, warnBefore, rules[].{name, users, groups, templates, parameters, default, max}}` ([Lifetime](#lifetime)),
   `capacity.pools[].{name, match, total, demand, whenFull, maxWait}` ([Capacity](#capacity)),
   `cordoned`, `allowedKinds` (below), `orderRoles` and `placementPriority` ([Placement](#placement)), `adoptKinds` (kinds `POST /api/v1/adopt` may take; empty = adopt off), `adoptPaths` (directories of the hand-written XRs: adopt takes files from there, recovery reads them too), `adoptExclude` (XR names adopt refuses), ADR 0004. Status: the health conditions below,
   `checkedAt`, `observedGeneration`, `capabilities` (below).
@@ -625,7 +625,15 @@ spec:
         groups: [group:default/dev]
         templates: [xr-native-vm-labul]
         default: 72h
+      - name: llm-key-sandbox
+        templates: [llm-key]
+        parameters: {type: sandbox}   # exactly these values; empty = any
+        default: 720h
 ```
+
+`parameters` compares the rendered values, so defaults of the template and
+the profile count. As the first match wins, such a rule stands before the
+general one of the same template.
 
 An order asks for its own with `"lifetime": "7d"` (`claims order --lifetime 7d`),
 else it gets the default. `warnBefore` before the expiry it is warned (inbox,

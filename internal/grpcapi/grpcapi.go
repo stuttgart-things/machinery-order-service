@@ -458,7 +458,7 @@ func lifetimePolicy(l *v1alpha1.Lifetime) *orderv1.LifetimePolicy {
 	p := &orderv1.LifetimePolicy{Default: dur(l.Default), Max: dur(l.Max), WarnBefore: dur(l.WarnBefore)}
 	for _, r := range l.Rules {
 		p.Rules = append(p.Rules, &orderv1.LifetimeRule{
-			Name: r.Name, Users: r.Users, Groups: r.Groups, Templates: r.Templates, Default: dur(r.Default), Max: dur(r.Max),
+			Name: r.Name, Users: r.Users, Groups: r.Groups, Templates: r.Templates, Parameters: r.Parameters, Default: dur(r.Default), Max: dur(r.Max),
 		})
 	}
 	return p
