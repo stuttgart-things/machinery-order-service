@@ -92,12 +92,32 @@ They use the same mechanism, but need three things first:
 2. **Who may use which cluster.** Candidates are limited by the rules in `spec.targetClusters` (#106), which today only check clusters an orderer names.
 3. **A size.** A pool needs a demand per order. That comes with quotas by size (stuttgart-things/kcl#480). Until then namespaces are placed by priority.
 
+## When a workload cluster is lost
+
+Orders and their files live in git and on other clusters, so the *order* survives. What it built does not.
+
+Today, read from the code:
+
+- **A Ready order stays `Ready`.** Only `status.live.ready` changes, if the XR reports not ready at all: Crossplane may keep an old `Ready` for an object it can no longer reach. Nobody gets a message.
+- **A teardown hangs.** Crossplane cannot confirm the deletion on a cluster it cannot reach, so the fleet repo's job runs into its 45 minutes. The order stays `TearingDown` and keeps its place in the pool.
+- **If the cluster comes back** under the same name and access, Crossplane builds everything again from git. It comes back empty: a micro-VM keeps nothing on purpose, a namespace has only what a backup holds.
+
+Proposed:
+
+1. **A person declares the loss:** `state: lost` on the target, in git. The service never does it by itself. A cluster that is only unreachable may still run, and then the result would exist twice.
+2. The target takes no new orders. Its orders keep their phase and are marked "workload cluster lost". Owners get one message.
+3. **It comes back:** the mark is removed, Crossplane rebuilds.
+4. **It is gone for good:** the platform team ends its orders. That needs a way to remove the XRs without reaching the cluster, which does not exist yet. The owner then orders again with the same values, and the service places it on a cluster that is left. Not automatic: the remaining clusters may not have room for all, and for a namespace somebody has to choose the backup.
+
+For namespaces this means that a backup has to be stored outside the cluster it protects. Losing the *management* cluster is a different case: stuttgart-things/stuttgart-things#4872.
+
 ## Order of work
 
 1. Second Kata cluster, prepared with `micro-vm-host`, with its own pool. Orders can name it: this tests the cluster without any new code.
 2. Target groups, candidates, late choice and the queue rule, for micro-VMs.
 3. Show target and reason in the UI, Backstage and claims.
-4. Namespaces, once the three points above are done.
+4. `state: lost`: mark, message, and ending orders without the cluster. Tested by switching the second Kata cluster off.
+5. Namespaces, once the three points above are done.
 
 Capacity in the choice of the *management* cluster waits until a lab has a second productive one. It can then use the same rule.
 
@@ -120,6 +140,7 @@ Capacity in the choice of the *management* cluster waits until a lab has a secon
 1. Fill one cluster first (proposed), or spread evenly? Spreading means fewer micro-VMs are lost when a cluster fails.
 2. May every orderer name a target, or only the platform team? Proposed: only the platform team, others leave it to the service.
 3. Is a name that is unique across all targets acceptable for namespaces?
+4. After a loss: does the owner order again (proposed), or does the service do it for them?
 
 ## Not covered
 
