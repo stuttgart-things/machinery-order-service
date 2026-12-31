@@ -109,7 +109,7 @@ Proposed:
 3. **It comes back:** the mark is removed, Crossplane rebuilds.
 4. **It is gone for good:** the platform team ends its orders. That needs a way to remove the XRs without reaching the cluster, which does not exist yet. The owner then orders again with the same values, and the service places it on a cluster that is left. Not automatic: the remaining clusters may not have room for all, and for a namespace somebody has to choose the backup.
 
-For namespaces this means that a backup has to be stored outside the cluster it protects. Losing the *management* cluster is a different case: stuttgart-things/stuttgart-things#4872.
+For namespaces this means that a backup has to be stored outside the cluster it protects. What each product does after a loss, and the loss of the *management* cluster, are in [ADR 0012](0012-when-a-cluster-is-lost.md).
 
 ## Order of work
 

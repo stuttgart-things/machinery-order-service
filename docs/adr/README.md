@@ -15,3 +15,4 @@ One decision per file, numbered. A changed decision is a new ADR; the old one ge
 | [0009](0009-change-an-order.md) | A change is a transition of the order, delivered as a change-claim pull request | proposed |
 | [0010](0010-wait-for-capacity.md) | An order that does not fit waits for capacity, and may trigger more of it | accepted |
 | [0011](0011-choose-a-workload-cluster.md) | The service chooses the workload cluster when there is room | proposed |
+| [0012](0012-when-a-cluster-is-lost.md) | Every product says what happens when a cluster is lost | proposed |
