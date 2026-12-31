@@ -198,6 +198,10 @@ type LifetimeRule struct {
 	// Templates the rule covers; empty = any.
 	// +optional
 	Templates []string `json:"templates,omitempty"`
+	// Parameters the order must have, with exactly these values (defaults
+	// filled in by the template or the profile count); empty = any.
+	// +optional
+	Parameters map[string]string `json:"parameters,omitempty"`
 	// +optional
 	Default *metav1.Duration `json:"default,omitempty"`
 	// +optional

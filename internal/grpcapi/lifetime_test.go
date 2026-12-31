@@ -23,7 +23,8 @@ func TestLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	day := 24 * time.Hour
-	mc.Spec.Lifetime = &v1alpha1.Lifetime{Default: &metav1.Duration{Duration: 7 * day}, Max: &metav1.Duration{Duration: 30 * day}}
+	mc.Spec.Lifetime = &v1alpha1.Lifetime{Default: &metav1.Duration{Duration: 7 * day}, Max: &metav1.Duration{Duration: 30 * day},
+		Rules: []v1alpha1.LifetimeRule{{Name: "large", Parameters: map[string]string{"size": "large"}}}}
 	if err := s.c.Update(ctx, mc); err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +35,8 @@ func TestLifetime(t *testing.T) {
 	}
 	if p := l.GetClusters()[1].GetLifetime(); p.GetDefault() != "7d" || p.GetMax() != "30d" {
 		t.Errorf("policy %v", p)
+	} else if r := p.GetRules(); len(r) != 1 || r[0].GetParameters()["size"] != "large" {
+		t.Errorf("rules %v", r)
 	}
 	req := &orderv1.CreateOrderRequest{
 		Template: "native-vm-labda-vsphere", ManagementCluster: "machinery",

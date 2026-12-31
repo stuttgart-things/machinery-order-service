@@ -492,6 +492,13 @@ spec:
                         name:
                           minLength: 1
                           type: string
+                        parameters:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            Parameters the order must have, with exactly these values (defaults
+                            filled in by the template or the profile count); empty = any.
+                          type: object
                         templates:
                           description: Templates the rule covers; empty = any.
                           items:

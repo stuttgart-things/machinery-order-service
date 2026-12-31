@@ -433,6 +433,8 @@ message LifetimeRule {
   repeated string templates = 4;
   string default = 5;
   string max = 6;
+  // parameters the order must have, with exactly these values.
+  map<string, string> parameters = 7;
 }
 
 message Decision {

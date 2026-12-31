@@ -33,9 +33,10 @@ type Policy struct {
 }
 
 // Resolve is the policy of the cluster's lifetime l for an order of
-// template by user (with groups): the first matching rule over the
-// cluster's values. nil l is the zero Policy (no expiry).
-func Resolve(l *v1alpha1.Lifetime, user string, groups []string, template string) Policy {
+// template with the rendered parameters params by user (with groups): the
+// first matching rule over the cluster's values. nil l is the zero Policy
+// (no expiry).
+func Resolve(l *v1alpha1.Lifetime, user string, groups []string, template string, params map[string]any) Policy {
 	if l == nil {
 		return Policy{}
 	}
@@ -44,7 +45,7 @@ func Resolve(l *v1alpha1.Lifetime, user string, groups []string, template string
 		p.WarnBefore = l.WarnBefore.Duration
 	}
 	for _, r := range l.Rules {
-		if !matches(r, user, groups, template) {
+		if !matches(r, user, groups, template, params) {
 			continue
 		}
 		p.Rule = r.Name
@@ -70,9 +71,14 @@ func WarnBefore(l *v1alpha1.Lifetime) time.Duration {
 	return l.WarnBefore.Duration
 }
 
-func matches(r v1alpha1.LifetimeRule, user string, groups []string, template string) bool {
+func matches(r v1alpha1.LifetimeRule, user string, groups []string, template string, params map[string]any) bool {
 	if len(r.Templates) > 0 && !slices.Contains(r.Templates, template) {
 		return false
+	}
+	for k, want := range r.Parameters {
+		if got, ok := params[k]; !ok || fmt.Sprint(got) != want {
+			return false
+		}
 	}
 	if len(r.Users) == 0 && len(r.Groups) == 0 {
 		return true
