@@ -1,3 +1,10 @@
+# [0.45.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.44.0...v0.45.0) (2026-12-31)
+
+
+### Features
+
+* **lifetime:** rules by order parameters ([f1701a2](https://github.com/stuttgart-things/machinery-order-service/commit/f1701a284ad11cdd89937ee0d0bd50405d177278))
+
 # [0.44.0](https://github.com/stuttgart-things/machinery-order-service/compare/v0.43.0...v0.44.0) (2026-12-30)
 
 
