@@ -26,7 +26,7 @@ The orderer would rather wait, as long as they can see what for.
 | It fits | build, as today |
 | It fits once other orders are gone | accept, wait |
 | It fits after an expansion | accept, wait, the expansion is a linked order |
-| It can never fit (larger than the pool with every expansion) | refuse at intake: 409 with the reason, no Order |
+| It can never fit (larger than any single node) | refuse at intake: 409 with the reason, no Order |
 
 A template without a pool behaves as today.
 
@@ -97,7 +97,7 @@ The CRD fixes `limit` at intake today. The rule has to allow exactly these moves
         expand:
           template: kata-node            # does not exist yet
           parameters: {cluster: kata-labul}
-          adds: {memory: 26Gi, disk: 140Gi}
+          adds: {memory: 26Gi, disk: 140Gi}   # one node
           max: 2                         # at most two on top of `total`
           approval: required             # required | auto
 ```
@@ -105,6 +105,8 @@ The CRD fixes `limit` at intake today. The rule has to allow exactly these moves
 - If the first order in the queue does not fit, the service creates **one** expansion order for the pool, requested by `service:machinery-order-service`. No second one while the first is running.
 - It has its own pull request, approval, timeline and teardown. The waiting order names it: "needs ord-…".
 - `adds` counts once the expansion is `Ready`.
+- **Two nodes are not one big node.** 2Gi free on each of two nodes are 4Gi in the sum, but no S fits. So with `n` nodes (the first one and every Ready expansion) an order is admitted only if `free >= n x demand`, for each resource. If every node had less than the demand free, the sum would be below that, so some node has room. With one node this is the rule of step 1. The price on two nodes of 26Gi: five M instead of six; S stays at twelve. It holds as long as the sizes need memory and disk in the same ratio, as S and M do. With another ratio, one node could lack the memory and the other the disk.
+- "Can never fit" compares the demand with the largest single node, not with the sum.
 - **`approval: required` is the default and the first step.** The approval names the orders that wait for it. Rejected or failed: the orders keep waiting for space until `maxWait`, and the pool asks again only after a person retries.
 - `max` is the hard limit. The physical host has to have room for it: that is checked by whoever sets it, later by the capacity data of #25.
 - **Add nodes, do not enlarge them.** Enlarging a VM needs a restart, and running micro-VMs lose their files.
@@ -112,6 +114,8 @@ The CRD fixes `limit` at intake today. The rule has to allow exactly these moves
 ### Giving it back
 
 An expansion that nobody needs is torn down, or the pool only ever grows. The service proposes it (a teardown that waits for approval) when the pool would have been large enough without it for a set time. The node has to be empty: the service does not know which order runs on which node, so the template of the node has to report it.
+
+Kubernetes spreads pods over the nodes, so a node rarely gets empty by itself. It has to stop taking new micro-VMs first (cordon), and the pool has to stop counting it at that moment, not at its teardown.
 
 ## Order of work
 
