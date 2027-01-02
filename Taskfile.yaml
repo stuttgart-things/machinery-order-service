@@ -8,8 +8,8 @@ vars:
   PROTOC_GEN_GO_VERSION: v1.36.12
   PROTOC_GEN_GO_GRPC_VERSION: v1.6.2
   ENVTEST_K8S_VERSION: "1.37.0"
-  DAGGER_MODULE_DIR: ./.dagger
-  DAGGER_KCL_MODULE: github.com/stuttgart-things/dagger/kcl@v0.139.0
+  DAGGER_MODULE_DIR: ./.dagger/machinery-order-service
+  DAGGER_KCL_MODULE: github.com/stuttgart-things/dagger/kcl@v1.1.0
   DEPLOYMENT_SOURCE_DIR: deployment
   KCL_PROFILE_FILE: tests/kcl-deploy-profile.yaml
   RENDERED_OUTPUT_PATH: /tmp/rendered-{{ .PROJECT }}.yaml

@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
       packages: write # ghcr.io fallback push
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@27ec1fc04fac8e0e7fcc1c57094575fa1ca34eec # v2.2.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@cfb3016e23f3955d990d27bf42659fc94dd2749f # v3.1.0
     with:
       runs-on: ubuntu-latest
       # A hanging push (ttl.sh) is stopped after this time and counts as failed.
@@ -40,7 +40,7 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the private scratch image after a fallback
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@27ec1fc04fac8e0e7fcc1c57094575fa1ca34eec # v2.2.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@cfb3016e23f3955d990d27bf42659fc94dd2749f # v3.1.0
     with:
       runs-on: ubuntu-latest
       image-ref: ${{ needs.build.outputs.image-ref }}
@@ -63,7 +63,7 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the private scratch image after a fallback
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@27ec1fc04fac8e0e7fcc1c57094575fa1ca34eec # v2.2.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@cfb3016e23f3955d990d27bf42659fc94dd2749f # v3.1.0
     with:
       runs-on: ubuntu-latest
       image-ref: ${{ needs.build.outputs.image-ref }}

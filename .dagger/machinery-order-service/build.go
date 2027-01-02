@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/machinery-order-service/internal/dagger"
 )
 
 // Build builds the binary.
-func (m *Dagger) Build(
+func (m *MachineryOrderService) Build(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional
