@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/machinery-order-service/internal/dagger"
 	"fmt"
 )
 
 // Lint runs the linter on the provided source code and returns a report file.
 // Findings fail the call (and CI) with the report in the error (#97).
-func (m *Dagger) Lint(
+func (m *MachineryOrderService) Lint(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional

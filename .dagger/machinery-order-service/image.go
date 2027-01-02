@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/machinery-order-service/internal/dagger"
 	"fmt"
 	"strings"
 	"time"
@@ -10,7 +10,7 @@ import (
 
 // koBuildWithConfig builds a container image using ko, respecting .ko.yaml configuration.
 // It uses --bare to publish directly to the repo URL without import-path suffixes.
-func (m *Dagger) koBuildWithConfig(
+func (m *MachineryOrderService) koBuildWithConfig(
 	ctx context.Context,
 	src *dagger.Directory,
 	repo string,
@@ -62,7 +62,7 @@ func (m *Dagger) koBuildWithConfig(
 }
 
 // BuildImage builds a container image using ko and optionally scans it with Trivy
-func (m *Dagger) BuildImage(
+func (m *MachineryOrderService) BuildImage(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional
@@ -125,7 +125,7 @@ func (m *Dagger) BuildImage(
 }
 
 // ScanImage scans a container image for vulnerabilities using Trivy
-func (m *Dagger) ScanImage(
+func (m *MachineryOrderService) ScanImage(
 	ctx context.Context,
 	imageRef string, // Fully qualified image reference (e.g., "ttl.sh/my-repo:1.0.0")
 	// +optional

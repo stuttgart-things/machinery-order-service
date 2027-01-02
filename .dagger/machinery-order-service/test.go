@@ -2,14 +2,14 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/machinery-order-service/internal/dagger"
 	"fmt"
 )
 
 // BuildAndTest builds the binary and runs every test, the envtest suites
 // included (controller, serve end to end): setup-envtest downloads the
 // kube-apiserver and etcd binaries into the container.
-func (m *Dagger) BuildAndTest(
+func (m *MachineryOrderService) BuildAndTest(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional
